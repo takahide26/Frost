@@ -31,9 +31,9 @@ public class MainActivity extends Activity implements BleController.Listener {
         @Override public void onServiceConnected(ComponentName n,IBinder b){service=((FrostService.LocalBinder)b).service();ble=service.controller();service.attach(MainActivity.this);service.autoScan(getPreferences(0).getBoolean("paused",false));}
         @Override public void onServiceDisconnected(ComponentName n){service=null;ble=null;state("Service disconnected",false);}
     };
-    private TextView conn,scan,input,output,watts,amps,power,light,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint,voltageLabel; private Integer pendingTarget,queuedTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
-    private final TextView[] mode=new TextView[5];private LinearLayout devices,targetPanel;
-    private SeekBar target;private PresetBar voltage;private boolean linked,dragging,targetDirty,voltageDragging; private SignalChart thermal;  private int renderedPower=-1,renderedLight=-1; private int renderedMode=-99; private boolean renderedEnabled; private int pendingMode; private long pendingUntil; private boolean renderedPending; private long errorUntil; private String errorMessage="";
+    private TextView conn,scan,input,output,watts,amps,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint,voltageLabel; private Integer pendingTarget,queuedTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
+    private final TextView[] mode=new TextView[5];private LinearLayout devices;private ModeStrip modeStrip;private DockSwitch power,light;
+    private RulerBar target,voltage;private boolean linked,dragging,targetDirty,voltageDragging; private SignalChart thermal;  private int renderedPower=-1,renderedLight=-1; private int renderedMode=-99; private boolean renderedEnabled; private int pendingMode; private long pendingUntil; private boolean renderedPending; private long errorUntil; private String errorMessage="";
     private final Handler h=new Handler(Looper.getMainLooper());
     private final Map<String,TextView> seen=new HashMap<>();
     private long lastUpdate;private int chosenTarget=-25;
@@ -144,11 +144,11 @@ public class MainActivity extends Activity implements BleController.Listener {
         }
     }
     /** Native seek interaction/accessibility, custom drawing with accurately aligned detents. */
-    private class PresetBar extends SeekBar {
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        float visual,downVisual;ValueAnimator transition;OnSeekBarChangeListener listener;float downX;int downPreset;boolean moved;
-        PresetBar(){super(MainActivity.this);setMax(3);setPadding(dp(22),0,dp(22),0);setSplitTrack(false);setContentDescription("Voltage preset: 5, 9, 12, 14 volts");}
-        float clamp(float n){return Math.max(0f,Math.min(3f,n));}
+    private class RulerBar extends SeekBar {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final boolean temperature;
+        float visual,downVisual;ValueAnimator transition;OnSeekBarChangeListener listener;float downX;int downPreset;boolean moved,tracking;int animationTarget=-1;
+        RulerBar(boolean temperature){super(MainActivity.this);this.temperature=temperature;setMax(temperature?50:3);setPadding(dp(6),0,dp(6),0);setSplitTrack(false);setContentDescription(temperature?"AI target temperature, minus 25 to plus 25 Celsius":"Voltage presets: 5, 9, 12, 14 volts");}
+        float clamp(float n){return Math.max(0f,Math.min(getMax(),n));}
         void snapVisual(int value){if(transition!=null)transition.cancel();visual=value;postInvalidateOnAnimation();}
         void animateTo(int n){
             if(getProgress()!=n)setProgress(n);
@@ -156,40 +156,84 @@ public class MainActivity extends Activity implements BleController.Listener {
             if(transition!=null)transition.cancel();animationTarget=n;
             if(Math.abs(visual-n)<.001f){visual=n;postInvalidateOnAnimation();return;}
             transition=ValueAnimator.ofFloat(visual,(float)n);transition.setDuration(220);transition.setInterpolator(new DecelerateInterpolator(1.65f));
-            transition.addUpdateListener(a->{visual=(Float)a.getAnimatedValue();postInvalidateOnAnimation();});transition.start();
+            transition.addUpdateListener(v->{visual=(Float)v.getAnimatedValue();postInvalidateOnAnimation();});transition.start();
         }
-        int animationTarget=-1;
         @Override public void setOnSeekBarChangeListener(OnSeekBarChangeListener l){listener=l;super.setOnSeekBarChangeListener(l);}
-        float spacing(){return Math.max(dp(45),getWidth()/4.1f);}
-        void selectTouch(int next){next=Math.max(0,Math.min(3,next));if(next!=getProgress()){setProgress(next);if(listener!=null)listener.onProgressChanged(this,next,true);}}
+        float spacing(){return temperature?Math.max(dp(10),getWidth()/25f):Math.max(dp(45),getWidth()/4.1f);}
+        void selectTouch(int next){next=Math.max(0,Math.min(getMax(),next));if(next!=getProgress()){setProgress(next);if(listener!=null)listener.onProgressChanged(this,next,true);}}
         void dragTo(float touch){visual=clamp(downVisual+(downX-touch)/spacing());selectTouch(Math.round(visual));postInvalidateOnAnimation();}
+        void cancelTracking(){
+            if(!tracking)return;tracking=false;setProgress(downPreset);animateTo(downPreset);if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+            if(temperature){targetCanceled=true;if(listener!=null)listener.onStopTrackingTouch(this);}
+            else{voltageDragging=false;render();}
+        }
         @Override public boolean onTouchEvent(MotionEvent e){
-            if(!isEnabled()){if(voltageDragging){voltageDragging=false;getParent().requestDisallowInterceptTouchEvent(false);}return false;}
+            if(!isEnabled()){cancelTracking();return false;}
             switch(e.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:
-                    if(transition!=null)transition.cancel();downX=e.getX();downVisual=visual;downPreset=getProgress();moved=false;
+                    if(transition!=null)transition.cancel();downX=e.getX();downVisual=visual;downPreset=getProgress();moved=false;tracking=true;
+                    if(temperature)targetCanceled=false;
                     getParent().requestDisallowInterceptTouchEvent(true);if(listener!=null)listener.onStartTrackingTouch(this);return true;
                 case MotionEvent.ACTION_MOVE:
-                    if(Math.abs(e.getX()-downX)>dp(4))moved=true;
+                    if(!tracking)return false;if(Math.abs(e.getX()-downX)>dp(4))moved=true;
                     if(moved)dragTo(e.getX());return true;
                 case MotionEvent.ACTION_UP:
+                    if(!tracking)return false;
                     if(moved)dragTo(e.getX());else selectTouch(Math.round(clamp(visual+(e.getX()-getWidth()/2f)/spacing())));
-                    animateTo(getProgress());if(listener!=null)listener.onStopTrackingTouch(this);getParent().requestDisallowInterceptTouchEvent(false);performClick();return true;
-                case MotionEvent.ACTION_CANCEL:
-                    voltageDragging=false;setProgress(downPreset);animateTo(downPreset);getParent().requestDisallowInterceptTouchEvent(false);render();return true;
+                    tracking=false;animateTo(getProgress());if(listener!=null)listener.onStopTrackingTouch(this);getParent().requestDisallowInterceptTouchEvent(false);performClick();return true;
+                case MotionEvent.ACTION_CANCEL:cancelTracking();return true;
             }return true;
         }
         @Override public boolean performClick(){super.performClick();return true;}
         @Override protected synchronized void onDraw(Canvas c){
-            float center=getWidth()/2f,step=spacing();String[] marks={"5V","9V","12V","14V"};
-            paint.setStyle(Paint.Style.FILL);paint.setStrokeCap(Paint.Cap.ROUND);paint.setTextSize(dp(12));paint.setTextAlign(Paint.Align.CENTER);
+            float center=getWidth()/2f,step=spacing();int sub=temperature?1:6,majorEvery=temperature?5:6;
+            paint.setStyle(Paint.Style.FILL);paint.setStrokeCap(Paint.Cap.ROUND);paint.setTextSize(dp(12));paint.setTextAlign(Paint.Align.CENTER);paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
             c.save();c.clipRect(dp(6),0,getWidth()-dp(6),getHeight());
-            for(int n=0;n<=18;n++){float x=center+(n/6f-visual)*step;boolean major=n%6==0;paint.setColor(major?0xff8baab3:0xff42616a);paint.setStrokeWidth(dp(major?2:1));c.drawLine(x,dp(major?14:21),x,dp(34),paint);}
-            for(int n=0;n<4;n++){float x=center+(n-visual)*step;paint.setColor(n==getProgress()&&isEnabled()?ICE:MUTED);c.drawText(marks[n],x,dp(56),paint);}
+            for(int n=0;n<=getMax()*sub;n++){float x=center+(n/(float)sub-visual)*step;boolean major=n%majorEvery==0;paint.setColor(major?0xff8baab3:0xff42616a);paint.setStrokeWidth(dp(major?2:1));c.drawLine(x,dp(major?14:21),x,dp(34),paint);}
+            for(int n=0;n<=getMax();n+=temperature?5:1){float x=center+(n-visual)*step;paint.setColor(n==getProgress()&&isEnabled()?ICE:MUTED);c.drawText(temperature?(n-25)+"°C":Protocol.presetVoltage(n+1)+"V",x,dp(56),paint);}
             c.restore();
-            if(isEnabled()){paint.setColor(ICE);paint.setStrokeWidth(dp(4));c.drawLine(center,dp(6),center,dp(36),paint);}
+            if(isEnabled()){paint.setColor(0x3055e4f4);paint.setStrokeWidth(dp(8));c.drawLine(center,dp(6),center,dp(36),paint);paint.setColor(ICE);paint.setStrokeWidth(dp(4));c.drawLine(center,dp(6),center,dp(36),paint);}
         }
         @Override protected void onDetachedFromWindow(){if(transition!=null)transition.cancel();super.onDetachedFromWindow();}
+    }
+    private class ModeStrip extends LinearLayout {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);float visual=-1;int destination=-1;boolean pending;ValueAnimator motion;
+        ModeStrip(){super(MainActivity.this);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setWillNotDraw(false);}
+        void selectMode(int mode,boolean enabled,boolean waiting){
+            int slot=!enabled||mode<1||mode>5?-1:mode==Protocol.ECO?2:mode==Protocol.STANDARD?0:mode==Protocol.BALANCED?1:mode-1;
+            boolean stateChanged=pending!=waiting;pending=waiting;
+            if(destination==slot){if(stateChanged)invalidate();return;}
+            destination=slot;if(motion!=null)motion.cancel();
+            if(slot<0||visual<0){visual=slot;invalidate();return;}
+            motion=ValueAnimator.ofFloat(visual,(float)slot);motion.setDuration(240);motion.setInterpolator(new DecelerateInterpolator(1.7f));
+            motion.addUpdateListener(v->{visual=(Float)v.getAnimatedValue();postInvalidateOnAnimation();});motion.start();
+        }
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);if(visual<0)return;
+            float w=(getWidth()-getPaddingLeft()-getPaddingRight())/5f;if(w<dp(10))return;
+            float x=getPaddingLeft()+w*visual;RectF box=new RectF(x+dp(1),getPaddingTop()+dp(1),x+w-dp(1),getHeight()-getPaddingBottom()-dp(1));
+            paint.setStyle(Paint.Style.FILL);paint.setColor(pending?0xff10282d:0xff0c343a);canvas.drawRoundRect(box,dp(13),dp(13),paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(3));paint.setColor(0x2455e4f4);canvas.drawRoundRect(box,dp(13),dp(13),paint);
+            paint.setStrokeWidth(dp(1));paint.setColor(pending?0xff659da4:ICE);canvas.drawRoundRect(box,dp(13),dp(13),paint);paint.setStyle(Paint.Style.FILL);
+        }
+        @Override protected void onDetachedFromWindow(){if(motion!=null)motion.cancel();super.onDetachedFromWindow();}
+    }
+    private class DockSwitch extends TextView {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);int state;float thumb;ValueAnimator motion;
+        DockSwitch(){super(MainActivity.this);setGravity(Gravity.CENTER);setMinHeight(dp(48));setClickable(true);}
+        void updateState(int value){
+            if(state==value)return;state=value;if(motion!=null)motion.cancel();float to=value==2?1f:0f;
+            motion=ValueAnimator.ofFloat(thumb,to);motion.setDuration(170);motion.setInterpolator(new DecelerateInterpolator());motion.addUpdateListener(v->{thumb=(Float)v.getAnimatedValue();postInvalidateOnAnimation();});motion.start();invalidate();
+        }
+        @Override protected void onDraw(Canvas c){
+            float w=dp(38),h=dp(22),x=(getWidth()-w)/2f,y=(getHeight()-h)/2f;RectF track=new RectF(x,y,x+w,y+h);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(state==2?0xff17606b:0xff18262c);c.drawRoundRect(track,h/2,h/2,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(state==2?ICE:0xff3c5159);c.drawRoundRect(track,h/2,h/2,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(state==2?ICE:state==0?0xff526369:0xff9aaab1);c.drawCircle(x+h/2+thumb*(w-h),y+h/2,dp(7),paint);
+        }
+        @Override public CharSequence getAccessibilityClassName(){return "android.widget.Switch";}
+        @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(info);info.setCheckable(true);info.setChecked(state==2);}
+        @Override protected void onDetachedFromWindow(){if(motion!=null)motion.cancel();super.onDetachedFromWindow();}
     }
     private void metricDivider(LinearLayout row){View divider=new View(this);divider.setBackgroundColor(LINE);row.addView(divider,new LinearLayout.LayoutParams(dp(1),dp(39)));}
     private TextView metricWithIcon(LinearLayout parent,String label,String start){
@@ -220,12 +264,12 @@ public class MainActivity extends Activity implements BleController.Listener {
         menuItem(menu,popup,"Settings","Game overlay",active?"Enabled · tap to stop":"Disabled · tap to enable",()->{if(service!=null&&service.overlayActive())service.disableOverlay();else enableOverlay();});
         menuItem(menu,popup,"Input","Release downloads","GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases"))));
         menuItem(menu,popup,"Bluetooth","BLE diagnostics","Copy AI mode and target status",()->copyDiagnostics());
-        TextView version=text("FROST  ·  0.4.6-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
+        TextView version=text("FROST  ·  0.4.7-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
         popup.showAsDropDown(anchor,0,dp(6),Gravity.END);
     }
     private void copyDiagnostics(){
         Protocol.Status s=latest;
-        String report="FROST 0.4.6-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
+        String report="FROST 0.4.7-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
         android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Frost diagnostics",report));Toast.makeText(this,"Diagnostics copied",Toast.LENGTH_SHORT).show();}
     }
     private void enableOverlay(){
@@ -281,7 +325,12 @@ public class MainActivity extends Activity implements BleController.Listener {
     private TextView centerLabel(String label){TextView t=text(label,12,MUTED);t.setGravity(Gravity.CENTER);return t;}
     private TextView flowValue(String label,int size){TextView t=text(label,size,WHITE);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(14,size,1,android.util.TypedValue.COMPLEX_UNIT_SP);return t;}
     private void flowArrow(LinearLayout l){View arrow=new View(this){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(Canvas c){float y=getHeight()/2f,r=getWidth()-dp(3);p.setColor(ICE);p.setStrokeWidth(dp(1.8f));p.setStrokeCap(Paint.Cap.ROUND);c.drawLine(dp(2),y,r,y,p);c.drawLine(r-dp(6),y-dp(5),r,y,p);c.drawLine(r-dp(6),y+dp(5),r,y,p);}};l.addView(arrow,new LinearLayout.LayoutParams(dp(22),dp(40)));}
-    private LinearLayout dockControl(String label,String glyph,TextView state){LinearLayout l=row();l.setPadding(dp(8),dp(4),dp(6),dp(4));l.setBackground(shape(PANEL,LINE,14));TextView title=text(label,14,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(title,glyph,ICE,false);title.setCompoundDrawablePadding(dp(4));l.addView(title,new LinearLayout.LayoutParams(0,-2,1));state.setTextSize(14);state.setPadding(0,0,0,0);View split=new View(this);split.setBackgroundColor(LINE);l.addView(split,new LinearLayout.LayoutParams(dp(1),dp(25)));l.addView(state,new LinearLayout.LayoutParams(dp(55),dp(48)));l.setOnClickListener(v->{if(state.isEnabled())state.performClick();});return l;}
+    private LinearLayout dockControl(String label,String glyph,DockSwitch state){
+        LinearLayout l=row();l.setPadding(dp(10),0,dp(5),0);l.setBackground(shape(PANEL,LINE,14));
+        TextView title=text(label,14,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(title,glyph,ICE,false);title.setCompoundDrawablePadding(dp(6));title.setMaxLines(1);
+        l.addView(title,new LinearLayout.LayoutParams(0,-2,1));l.addView(state,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        l.setOnClickListener(v->{if(state.isEnabled())state.performClick();});return l;
+    }
     private void build(){
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);sc.setVerticalScrollBarEnabled(false);
         LinearLayout main=col();main.setPadding(dp(16),dp(8),dp(16),dp(12));sc.addView(main);
@@ -304,44 +353,41 @@ public class MainActivity extends Activity implements BleController.Listener {
         LinearLayout sink=flowNode();sink.setBackground(new CircuitShape(2));sink.setPadding(dp(13),dp(7),dp(3),dp(7));add(sink,centerLabel("Output"));output=flowValue("— V",19);add(sink,output);flow.addView(sink,new LinearLayout.LayoutParams(0,dp(60),1));add(main,flow);gap(main,12);
         LinearLayout p=col();p.setPadding(dp(12),dp(12),dp(12),dp(8));p.setBackground(shape(0xff05090b,LINE,20));TextView controlTitle=text("Cooling mode",13,MUTED);controlTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));add(p,controlTitle);gap(p,8);
         modeStatus=text("",11,ICE);modeStatus.setVisibility(View.GONE);
-        LinearLayout m=row();m.setBackground(shape(0xff05090b,LINE,17));m.setPadding(dp(3),dp(3),dp(3),dp(3));
-        for(int k:new int[]{1,2,0,3,4}){final int n=k+1;mode[k]=button(MODES[k]);mode[k].setTextSize(12);mode[k].setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);mode[k].setPadding(dp(1),dp(7),dp(1),dp(7));mode[k].setMinHeight(dp(46));mode[k].setMaxLines(2);m.addView(mode[k],new LinearLayout.LayoutParams(0,dp(46),1));mode[k].setOnClickListener(v->{pulse(v);choose(n);});}add(p,m);gap(p,12);
+        ModeStrip m=new ModeStrip();modeStrip=m;m.setBackground(shape(0xff05090b,LINE,17));m.setPadding(dp(3),dp(3),dp(3),dp(3));
+        for(int k:new int[]{1,2,0,3,4}){final int n=k+1;mode[k]=button(MODES[k]);mode[k].setTextSize(12);mode[k].setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);mode[k].setPadding(dp(1),dp(7),dp(1),dp(7));mode[k].setMinHeight(dp(46));mode[k].setMaxLines(2);mode[k].setBackground(new RippleDrawable(ColorStateList.valueOf(0x2255e4f4),null,shape(WHITE,0,14)));m.addView(mode[k],new LinearLayout.LayoutParams(0,dp(46),1));mode[k].setOnClickListener(v->choose(n));}add(p,m);gap(p,12);
         LinearLayout voltageCard=col();
         LinearLayout voltageHeader=row();voltageLabel=text("Voltage",14,WHITE);voltageLabel.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(voltageLabel,"Voltage",ICE,false);voltageHeader.addView(voltageLabel,new LinearLayout.LayoutParams(0,-2,1));voltageValue=text("— V",22,WHITE);voltageValue.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));voltageValue.setGravity(Gravity.CENTER);voltageValue.setBackground(shape(0xff07171b,0xff63c4d2,13));voltageHeader.addView(voltageValue,new LinearLayout.LayoutParams(dp(100),dp(38)));
         add(voltageCard,voltageHeader);gap(voltageCard,4);
         controlSlot=new FrameLayout(this);voltageCard.addView(controlSlot,new LinearLayout.LayoutParams(-1,dp(65)));
-        voltage=new PresetBar();controlSlot.addView(voltage,new FrameLayout.LayoutParams(-1,-1));add(p,voltageCard);gap(p,6);
+        voltage=new RulerBar(false);controlSlot.addView(voltage,new FrameLayout.LayoutParams(-1,-1));add(p,voltageCard);gap(p,6);
         voltage.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){voltageDragging=true;}
             public void onStopTrackingTouch(SeekBar s){voltageDragging=false;if(latest!=null&&latest.power&&ble!=null&&ble.usable()&&s.isEnabled())choose(s.getProgress()+1);else render();}
             public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){setText(voltageValue,String.format(Locale.US,"%.1f V",(float)Protocol.presetVoltage(progress+1)));if(!voltageDragging&&s.isEnabled()&&ble!=null&&ble.usable()){voltage.animateTo(progress);choose(progress+1);}}}
         });
-        targetPanel=col();targetPanel.setPadding(dp(2),0,dp(2),0);
-        target=new SeekBar(this);target.setMax(50);target.setProgress(0);target.setContentDescription("AI cooling target temperature, minus 25 to plus 25 Celsius");target.setProgressTintList(ColorStateList.valueOf(ICE));target.setProgressBackgroundTintList(ColorStateList.valueOf(0xff263d44));target.setThumbTintList(ColorStateList.valueOf(ICE));targetPanel.addView(target,new LinearLayout.LayoutParams(-1,dp(43)));
-        LinearLayout marks=row();for(String s:new String[]{"−25°C","0°C","+25°C"}){TextView mark=text(s,11,MUTED);mark.setGravity(s.startsWith("−")?Gravity.START:s.startsWith("+")?Gravity.END:Gravity.CENTER);marks.addView(mark,new LinearLayout.LayoutParams(0,-2,1));}marks.setPadding(dp(9),0,dp(9),0);add(targetPanel,marks);
-        target.setOnTouchListener((v,event)->{int action=event.getActionMasked();if(action==MotionEvent.ACTION_DOWN){targetCanceled=false;v.getParent().requestDisallowInterceptTouchEvent(true);}else if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){targetCanceled=action==MotionEvent.ACTION_CANCEL;v.getParent().requestDisallowInterceptTouchEvent(false);}return false;});
+        target=new RulerBar(true);
         target.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){dragging=true;targetDirty=true;queuedTarget=null;}
-            public void onStopTrackingTouch(SeekBar s){dragging=false;if(targetCanceled){targetDirty=false;if(pendingTarget!=null){chosenTarget=pendingTarget;target.setProgress(chosenTarget+25);}else syncTarget();render();}else applyAiTarget(s.getProgress()-25);}
-            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){chosenTarget=progress-25;setText(voltageValue,chosenTarget+" °C");if(!dragging)applyAiTarget(chosenTarget);}}
+            public void onStopTrackingTouch(SeekBar s){dragging=false;if(targetCanceled){targetDirty=false;if(pendingTarget!=null){chosenTarget=pendingTarget;target.animateTo(chosenTarget+25);}else syncTarget();render();}else applyAiTarget(s.getProgress()-25);}
+            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){chosenTarget=progress-25;setText(voltageValue,chosenTarget+" °C");if(!dragging){target.animateTo(progress);applyAiTarget(chosenTarget);}}}
         });
-        controlSlot.addView(targetPanel,new FrameLayout.LayoutParams(-1,-1));targetPanel.setVisibility(View.GONE);
+        controlSlot.addView(target,new FrameLayout.LayoutParams(-1,-1));target.setVisibility(View.GONE);
         notice=text("",12,MUTED);notice.setMaxLines(2);notice.setGravity(Gravity.CENTER_VERTICAL);p.addView(notice,new LinearLayout.LayoutParams(-1,dp(29)));
         add(main,p);gap(main,10);
         LinearLayout dock=row();
-        power=button("—");power.setContentDescription("Cooler power");light=button("—");light.setContentDescription("Lighting");
-        power.setOnClickListener(v->{if(latest!=null){if(latest.power)queuedTarget=null;pulse(v);send(Protocol.power(!latest.power));}});
-        light.setOnClickListener(v->{if(latest!=null){pulse(v);send(Protocol.lighting(!latest.light));}});
+        power=new DockSwitch();power.setContentDescription("Cooler power");light=new DockSwitch();light.setContentDescription("Lighting");
+        power.setOnClickListener(v->{if(latest!=null){if(latest.power)queuedTarget=null;send(Protocol.power(!latest.power));}});
+        light.setOnClickListener(v->{if(latest!=null){send(Protocol.lighting(!latest.light));}});
         dock.addView(dockControl("Power","Switch",power),new LinearLayout.LayoutParams(0,-2,1));View space=new View(this);dock.addView(space,new LinearLayout.LayoutParams(dp(8),1));dock.addView(dockControl("Lighting","Lighting",light),new LinearLayout.LayoutParams(0,-2,1));add(main,dock);gap(main,8);
         render();
     }
     private boolean aiReady(){return latest!=null&&latest.power&&latest.ai&&pendingMode==0&&ble!=null&&ble.usable()&&SystemClock.elapsedRealtime()-lastUpdate<9000;}
-    private void syncTarget(){if(latest==null)return;chosenTarget=Math.max(-25,Math.min(25,Math.round(latest.target)));target.setProgress(chosenTarget+25);}
+    private void syncTarget(){if(latest==null)return;chosenTarget=Math.max(-25,Math.min(25,Math.round(latest.target)));target.animateTo(chosenTarget+25);}
     private void applyAiTarget(int next){
         targetDirty=false;
         int safe=Math.max(-25,Math.min(25,next));
         if(!aiReady()){
-            if(pendingMode==Protocol.AI&&latest!=null&&latest.power&&ble!=null&&ble.usable()&&SystemClock.elapsedRealtime()<pendingUntil){queuedTarget=safe;chosenTarget=safe;target.setProgress(safe+25);render();return;}
+            if(pendingMode==Protocol.AI&&latest!=null&&latest.power&&ble!=null&&ble.usable()&&SystemClock.elapsedRealtime()<pendingUntil){queuedTarget=safe;chosenTarget=safe;target.animateTo(safe+25);render();return;}
             queuedTarget=null;showError("Target not sent · AI not confirmed");syncTarget();render();return;
         }
         queuedTarget=null;
@@ -386,13 +432,13 @@ public class MainActivity extends Activity implements BleController.Listener {
     private void render(){
         boolean valid=latest!=null&&lastUpdate>0&&SystemClock.elapsedRealtime()-lastUpdate<9000;
         setText(watts,valid?fmt(latest.watts,"W"):"— W");setText(amps,valid?fmt(latest.amps,"A"):"— A");setText(input,valid?fmt(latest.input,"V"):"— V");setText(output,valid?fmt(latest.output,"V"):"— V");watts.setContentDescription("Power "+watts.getText());amps.setContentDescription("Current "+amps.getText());thermal.update(valid,valid?latest.cold:0,valid?latest.hot:0);
-        setText(power,!valid?"—":latest.power?"ON":"OFF");setText(light,!valid?"—":latest.light?"ON":"OFF");int powerState=!valid?0:latest.power?2:1;int lightState=!valid?0:latest.light?2:1;if(renderedPower!=powerState){renderedPower=powerState;power.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(PANEL,0,12),null));power.setContentDescription("Cooler power "+power.getText());}if(renderedLight!=lightState){renderedLight=lightState;light.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(PANEL,0,12),null));light.setContentDescription("Lighting "+light.getText());}
+        setText(power,!valid?"—":latest.power?"ON":"OFF");setText(light,!valid?"—":latest.light?"ON":"OFF");int powerState=!valid?0:latest.power?2:1;int lightState=!valid?0:latest.light?2:1;if(renderedPower!=powerState){renderedPower=powerState;power.updateState(powerState);power.setContentDescription("Cooler power "+power.getText());}if(renderedLight!=lightState){renderedLight=lightState;light.updateState(lightState);light.setContentDescription("Lighting "+light.getText());}
         int active=valid?latest.mode:0;
         boolean expired=pendingMode!=0&&SystemClock.elapsedRealtime()>=pendingUntil;
         if(expired)showError(queuedTarget!=null?"AI not confirmed · target not sent":"Profile not confirmed · device status restored");if(expired||!valid||!latest.power){pendingMode=0;pendingUntil=0;queuedTarget=null;}
         int shown=pendingMode!=0?pendingMode:active;
         
-        boolean enabled=valid&&latest.power;if(renderedMode!=shown||renderedEnabled!=enabled||renderedPending!=(pendingMode!=0)){renderedMode=shown;renderedEnabled=enabled;renderedPending=pendingMode!=0;for(int i=0;i<5;i++){boolean selected=enabled&&shown==i+1;mode[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(selected?(renderedPending?0xff10282d:0xff0c343a):0xff05090b,selected?ICE:0,14),null));mode[i].setTextColor(selected?(renderedPending?ICE:WHITE):MUTED);mode[i].setTypeface(Typeface.create(selected?"sans-serif-medium":"sans-serif",Typeface.NORMAL));mode[i].setContentDescription(MODES[i]+(selected?(renderedPending?", awaiting device":", active"):""));mode[i].setEnabled(enabled);mode[i].setAlpha(enabled?1f:.48f);}}
+        boolean enabled=valid&&latest.power;modeStrip.selectMode(shown,enabled,pendingMode!=0);if(renderedMode!=shown||renderedEnabled!=enabled||renderedPending!=(pendingMode!=0)){renderedMode=shown;renderedEnabled=enabled;renderedPending=pendingMode!=0;for(int i=0;i<5;i++){boolean selected=enabled&&shown==i+1;mode[i].setSelected(selected);mode[i].setTextColor(selected?(renderedPending?ICE:WHITE):MUTED);mode[i].setTypeface(Typeface.create(selected?"sans-serif-medium":"sans-serif",Typeface.NORMAL));mode[i].setContentDescription(MODES[i]+(selected?(renderedPending?", awaiting device":", active"):""));mode[i].setEnabled(enabled);mode[i].setAlpha(enabled?1f:.48f);}}
         power.setVisibility(View.VISIBLE);scan.setVisibility(valid?View.GONE:View.VISIBLE);power.setEnabled(valid);light.setEnabled(valid);power.setTextColor(powerState==2?ICE:WHITE);light.setTextColor(lightState==2?ICE:WHITE);power.setAlpha(valid?1f:.5f);light.setAlpha(valid?1f:.5f);
         boolean aiShown=valid&&latest.power&&shown==Protocol.AI;
         boolean aiActive=aiShown&&aiReady();
@@ -402,7 +448,7 @@ public class MainActivity extends Activity implements BleController.Listener {
             if(aiShown)showError("Target not confirmed · restoring device value");
             pendingTarget=null;targetUntil=0;if(!dragging)syncTarget();
         }
-        voltage.setVisibility(aiShown?View.GONE:View.VISIBLE);targetPanel.setVisibility(aiShown?View.VISIBLE:View.GONE);
+        voltage.setVisibility(aiShown?View.GONE:View.VISIBLE);target.setVisibility(aiShown?View.VISIBLE:View.GONE);
         voltage.setEnabled(preset);voltage.setAlpha(preset?1f:.45f);target.setEnabled(aiShown);target.setAlpha(aiShown?1f:.45f);
         setText(voltageLabel,aiShown?"AI target":"Voltage");
         if(aiShown){
