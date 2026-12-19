@@ -5,6 +5,9 @@ import android.bluetooth.BluetoothDevice;
 import android.content.*;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +34,8 @@ public final class FrostService extends Service implements BleController.Listene
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
     private View floating;
-    private TextView detail, power, lights, message, bubble;
+    private TextView detail, power, lights, message;private BubbleView bubble;
+    private long bubbleEpoch=-1L;
     private final TextView[] modes=new TextView[5];
     private final String[] names={"Eco\n5V","Standard\n9V","Balanced\n12V","Overclock\n14V","AI Control"};
     private int pendingMode; private long pendingUntil;
@@ -55,7 +59,7 @@ public final class FrostService extends Service implements BleController.Listene
     private boolean fresh(){return latest!=null&&ble.usable()&&SystemClock.elapsedRealtime()-lastUpdate<9000;}
     @Override public void state(String value,boolean link){
         state=value;connected=link;
-        if(!link){latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;}
+        if(!link){latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;bubbleEpoch=-1L;handler.removeCallbacks(bubbleFlip);}
         if(value.startsWith("Scanning")||value.startsWith("Connecting")||link)found.clear();
         if(screen!=null)screen.state(value,link);
         refresh();
@@ -86,7 +90,7 @@ public final class FrostService extends Service implements BleController.Listene
             .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Stop overlay",stop).build()).build();
     }
     void disableOverlay(){
-        overlay=false;handler.removeCallbacks(tick);removeFloating();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        overlay=false;handler.removeCallbacks(tick);handler.removeCallbacks(bubbleFlip);bubbleEpoch=-1L;removeFloating();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int color,int border,int radius){
@@ -110,14 +114,13 @@ public final class FrostService extends Service implements BleController.Listene
         if(lp!=null){posX=lp.x;posY=lp.y;}
         removeFloating();expanded=panel;
         wm=getSystemService(WindowManager.class);
-        lp=new WindowManager.LayoutParams(panel?Math.min(dp(298),displayWidth()-dp(16)):dp(52),-2,
+        lp=new WindowManager.LayoutParams(panel?Math.min(dp(298),displayWidth()-dp(16)):dp(60),-2,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT);
         lp.gravity=Gravity.TOP|Gravity.LEFT;lp.x=posX;lp.y=posY==0?dp(110):posY;
         if(!panel){
-            bubble=text("F",22,WHITE);bubble.setTypeface(Typeface.DEFAULT,Typeface.BOLD_ITALIC);
-            bubble.setBackground(shape(0xff3159ec,0xff7898ff,26));bubble.setHeight(dp(52));bubble.setContentDescription("Frost controls, drag to move");
+            bubble=new BubbleView();bubble.setContentDescription("Frost controls, drag to move");
             floating=bubble;drag(bubble,()->show(true));
         }else{
             LinearLayout panelView=new LinearLayout(this);panelView.setOrientation(LinearLayout.VERTICAL);panelView.setPadding(dp(10),dp(8),dp(10),dp(8));panelView.setBackground(shape(BG,LINE,16));
@@ -132,7 +135,7 @@ public final class FrostService extends Service implements BleController.Listene
             message=text("",11,MUTED);message.setMinHeight(dp(30));add(panelView,message);
             floating=panelView;
         }
-        clamp(lp.width,panel?dp(290):dp(52));wm.addView(floating,lp);View attached=floating;attached.post(()->{if(floating==attached&&overlay){clamp(attached.getWidth(),attached.getHeight());try{wm.updateViewLayout(attached,lp);}catch(RuntimeException ignored){}}});refresh();
+        clamp(lp.width,panel?dp(290):dp(60));wm.addView(floating,lp);View attached=floating;attached.post(()->{if(floating==attached&&overlay){clamp(attached.getWidth(),attached.getHeight());try{wm.updateViewLayout(attached,lp);}catch(RuntimeException ignored){}}});refresh();
     }
     private void drag(View handle,Runnable click){
         handle.setOnClickListener(v->click.run());handle.setOnTouchListener(new View.OnTouchListener(){
@@ -153,8 +156,9 @@ public final class FrostService extends Service implements BleController.Listene
         if(message!=null)message.setText("Waiting for cooler…");refresh();
     }
     private void refresh(){
-        if(!overlay||!expanded||floating==null)return;
-        boolean valid=fresh(), enabled=valid&&latest.power;
+        if(!overlay||floating==null)return;
+        boolean valid=fresh();updateBubbleClock(valid);if(!expanded){if(bubble!=null)bubble.setReading(valid?String.format(Locale.US,((SystemClock.elapsedRealtime()-bubbleEpoch)/5000L)%2==0?"%.1f°C":"%.1f W",((SystemClock.elapsedRealtime()-bubbleEpoch)/5000L)%2==0?latest.cold:latest.watts):"");return;}
+        boolean enabled=valid&&latest.power;
         detail.setText(valid?String.format(Locale.US,"%.1f°C   /   %.1f°C   ·   %.1f W",latest.cold,latest.hot,latest.watts):state);
         detail.setTextColor(valid?WHITE:MUTED);
         boolean pending=pendingUntil>SystemClock.elapsedRealtime();if(!pending)pendingMode=0;
@@ -162,6 +166,32 @@ public final class FrostService extends Service implements BleController.Listene
         power.setEnabled(valid);lights.setEnabled(valid);power.setAlpha(valid?1f:.45f);lights.setAlpha(valid?1f:.45f);
         for(int i=0;i<5;i++){boolean selected=enabled&&(pendingMode!=0?pendingMode:latest.mode)==i+1;modes[i].setEnabled(enabled);modes[i].setAlpha(enabled?1f:.45f);modes[i].setBackground(shape(selected?BLUE:0xff202735,LINE,10));}
         message.setText(!valid?"Open FROST to connect":pending?"Waiting for device confirmation":latest.power&&latest.mode==Protocol.OVERCLOCK?"Overclock · keep airflow clear":"Tap − to collapse");
+    }
+    /** Alternate readings without changing the underlying BLE poll interval. */
+    private void updateBubbleClock(boolean valid){
+        if(!valid){bubbleEpoch=-1L;handler.removeCallbacks(bubbleFlip);return;}
+        long now=SystemClock.elapsedRealtime();if(bubbleEpoch<0)bubbleEpoch=now;
+        handler.removeCallbacks(bubbleFlip);handler.postDelayed(bubbleFlip,5000L-(now-bubbleEpoch)%5000L);
+    }
+    private final Runnable bubbleFlip=()->{if(overlay)refresh();};
+    private class BubbleView extends View{
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final Path outline=new Path();String reading="";
+        BubbleView(){super(FrostService.this);setClickable(true);}
+        void setReading(String value){if(value.equals(reading))return;reading=value;setContentDescription(value.isEmpty()?"Frost controls, disconnected":"Frost controls, "+value);invalidate();}
+        @Override protected void onMeasure(int w,int h){setMeasuredDimension(MeasureSpec.getSize(w),dp(60));}
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+            outline.reset();float cx=w/2f,cy=h/2f,rx=cx-dp(1),ry=cy-dp(1);
+            for(int i=0;i<=96;i++){double a=2*Math.PI*i/96,co=Math.cos(a),si=Math.sin(a);float x=cx+(float)(rx*Math.copySign(Math.pow(Math.abs(co),.54),co)),y=cy+(float)(ry*Math.copySign(Math.pow(Math.abs(si),.54),si));if(i==0)outline.moveTo(x,y);else outline.lineTo(x,y);}outline.close();
+        }
+        private void snow(Canvas c,float cx,float cy,float r){
+            paint.setColor(WHITE);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1.7f));paint.setStrokeCap(Paint.Cap.ROUND);
+            for(int i=0;i<6;i++){c.save();c.rotate(i*60,cx,cy);c.drawLine(cx,cy,cx,cy-r,paint);c.drawLine(cx,cy-r*.58f,cx-r*.29f,cy-r*.83f,paint);c.drawLine(cx,cy-r*.58f,cx+r*.29f,cy-r*.83f,paint);c.restore();}paint.setStyle(Paint.Style.FILL);
+        }
+        @Override protected void onDraw(Canvas c){
+            float cx=getWidth()/2f,cy=getHeight()/2f;paint.setStyle(Paint.Style.FILL);paint.setColor(0xff3159ec);c.drawPath(outline,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xff7898ff);c.drawPath(outline,paint);paint.setStyle(Paint.Style.FILL);
+            snow(c,cx,reading.isEmpty()?cy:dp(19),reading.isEmpty()?dp(15):dp(10));
+            if(!reading.isEmpty()){paint.setColor(WHITE);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(13));float width=paint.measureText(reading);if(width>getWidth()-dp(8))paint.setTextSize(dp(13)*(getWidth()-dp(8))/width);c.drawText(reading,cx,dp(45),paint);}
+        }
     }
     private final Runnable tick=new Runnable(){public void run(){if(!overlay)return;if(!Settings.canDrawOverlays(FrostService.this)){disableOverlay();return;}refresh();handler.postDelayed(this,1000);}};
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(overlay){try{show(expanded);}catch(RuntimeException e){disableOverlay();}}}
