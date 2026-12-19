@@ -32,6 +32,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         @Override public void onServiceDisconnected(ComponentName n){service=null;ble=null;state("Service disconnected",false);}
     };
     private TextView conn,scan,input,output,watts,amps,modeStatus,targetValue,notice,applyTarget,rulerLabel; private Integer pendingTarget,queuedTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
+    private TextView sessionTime,sessionCold,sessionHot,sessionAvg,sessionEnergy,sessionReset;
     private final TextView[] mode=new TextView[5];private LinearLayout devices;private ModeStrip modeStrip;private DockSwitch power,light;
     private RulerBar target,voltage;private boolean linked,dragging,targetDirty,voltageDragging; private SignalChart thermal;  private int renderedPower=-1,renderedLight=-1; private int renderedMode=-99; private boolean renderedEnabled; private int pendingMode; private long pendingUntil; private boolean renderedPending; private long errorUntil; private String errorMessage="";
     private final Handler h=new Handler(Looper.getMainLooper());
@@ -83,6 +84,7 @@ public class MainActivity extends Activity implements BleController.Listener {
                 case "Lighting":c.drawArc(5,2,19,16,130,280,false,p);line(c,8,14,9,18,15,18,16,14);line(c,10,21,14,21);break;
                 case "Settings":c.drawCircle(12,12,8,p);c.drawCircle(12,12,3,p);for(int i=0;i<8;i++){c.save();c.rotate(i*45,12,12);line(c,12,1,12,4);c.restore();}break;
                 case "Switch":c.drawArc(4,4,20,20,-50,280,false,p);line(c,12,2,12,11);break;
+                case "Reset":c.drawArc(4,4,20,20,-90,300,false,p);line(c,12,1,12,5,16,5);break;
             }c.restore();
         }
         @Override public void setAlpha(int a){p.setAlpha(a);}
@@ -272,12 +274,12 @@ public class MainActivity extends Activity implements BleController.Listener {
         menuItem(menu,popup,"Settings","Game overlay",active?"Enabled · tap to stop":"Disabled · tap to enable",()->{if(service!=null&&service.overlayActive())service.disableOverlay();else enableOverlay();});
         menuItem(menu,popup,"Input","Release downloads","GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases"))));
         menuItem(menu,popup,"Bluetooth","BLE diagnostics","Copy AI mode and target status",()->copyDiagnostics());
-        TextView version=text("FROST  ·  0.4.8-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
+        TextView version=text("FROST  ·  0.4.9-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
         popup.showAsDropDown(anchor,0,dp(6),Gravity.END);
     }
     private void copyDiagnostics(){
         Protocol.Status s=latest;
-        String report="FROST 0.4.8-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
+        String report="FROST 0.4.9-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
         android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Frost diagnostics",report));Toast.makeText(this,"Diagnostics copied",Toast.LENGTH_SHORT).show();}
     }
     private void enableOverlay(){
@@ -339,6 +341,50 @@ public class MainActivity extends Activity implements BleController.Listener {
         l.addView(title,new LinearLayout.LayoutParams(0,-2,1));l.addView(state,new LinearLayout.LayoutParams(dp(48),dp(48)));
         l.setOnClickListener(v->{if(state.isEnabled())state.performClick();});return l;
     }
+    private void sessionDivider(LinearLayout card){
+        View line=new View(this);line.setBackgroundColor(LINE);card.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+    }
+    private void sessionMetricDivider(LinearLayout r){
+        View line=new View(this);line.setBackgroundColor(LINE);r.addView(line,new LinearLayout.LayoutParams(dp(1),dp(34)));
+    }
+    private TextView sessionMetric(LinearLayout r,String label,int color){
+        LinearLayout cell=col();cell.setGravity(Gravity.CENTER);cell.setPadding(dp(3),0,dp(3),0);
+        TextView title=text(label,11,MUTED);title.setGravity(Gravity.CENTER);title.setMaxLines(1);
+        title.setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        cell.addView(title,new LinearLayout.LayoutParams(-1,dp(18)));
+        TextView value=text("—",19,color);value.setGravity(Gravity.CENTER);value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));value.setMaxLines(1);
+        value.setAutoSizeTextTypeUniformWithConfiguration(13,19,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        cell.addView(value,new LinearLayout.LayoutParams(-1,dp(26)));
+        r.addView(cell,new LinearLayout.LayoutParams(0,-2,1));return value;
+    }
+    private LinearLayout sessionCard(){
+        LinearLayout card=col();card.setPadding(dp(12),dp(3),dp(12),dp(10));card.setBackground(shape(PANEL,LINE,18));
+        LinearLayout header=row();TextView title=text("Session monitor",14,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(title,"Current",ICE,false);title.setCompoundDrawablePadding(dp(6));title.setMaxLines(1);title.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(title,new LinearLayout.LayoutParams(0,dp(44),1));
+        sessionTime=text("0m 00s",12,MUTED);sessionTime.setMaxLines(1);header.addView(sessionTime,new LinearLayout.LayoutParams(-2,-2));
+        sessionReset=text("",14,ICE);sessionReset.setGravity(Gravity.CENTER);Drawable resetIcon=new Glyph("Reset",ICE);resetIcon.setBounds(0,0,dp(20),dp(20));sessionReset.setCompoundDrawables(null,resetIcon,null,null);sessionReset.setPadding(0,dp(12),0,0);sessionReset.setContentDescription("Reset session statistics");sessionReset.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2255e4f4),null,shape(WHITE,0,12)));
+        header.addView(sessionReset,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        sessionReset.setOnClickListener(v->{if(service!=null){service.resetSession();renderSession();}});
+        add(card,header);sessionDivider(card);gap(card,10);
+        LinearLayout metrics=row();sessionCold=sessionMetric(metrics,"Lowest cold",ICE);sessionMetricDivider(metrics);sessionHot=sessionMetric(metrics,"Peak hot",HEAT);sessionMetricDivider(metrics);sessionAvg=sessionMetric(metrics,"Avg. power",WHITE);add(card,metrics);gap(card,10);sessionDivider(card);gap(card,8);
+        LinearLayout energy=row();TextView energyLabel=text("Energy used · est.",12,MUTED);energy.addView(energyLabel,new LinearLayout.LayoutParams(0,-2,1));
+        sessionEnergy=text("— Wh",16,WHITE);sessionEnergy.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));energy.addView(sessionEnergy,new LinearLayout.LayoutParams(-2,-2));add(card,energy);
+        return card;
+    }
+    private String sessionDuration(long ms){
+        long sec=ms/1000,hours=sec/3600,mins=sec/60%60;
+        return hours>0?String.format(Locale.US,"%dh %02dm %02ds",hours,mins,sec%60):String.format(Locale.US,"%dm %02ds",mins,sec%60);
+    }
+    private void renderSession(){
+        if(sessionTime==null)return;
+        SessionStats stats=service==null?null:service.sessionStats();boolean has=stats!=null&&stats.hasData();
+        setText(sessionTime,sessionDuration(has?stats.activeMillis():0));
+        setText(sessionCold,has?String.format(Locale.US,"%.1f°C",stats.lowestCold()):"— °C");
+        setText(sessionHot,has?String.format(Locale.US,"%.1f°C",stats.peakHot()):"— °C");
+        setText(sessionAvg,has?String.format(Locale.US,"%.1f W",stats.averageWatts()):"— W");
+        setText(sessionEnergy,has?String.format(Locale.US,"%.1f Wh",stats.energyWh()):"— Wh");
+        sessionReset.setEnabled(has);sessionReset.setAlpha(has?1f:.4f);
+    }
     private void build(){
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);sc.setVerticalScrollBarEnabled(false);
         LinearLayout main=col();main.setPadding(dp(16),dp(8),dp(16),dp(12));sc.addView(main);
@@ -383,7 +429,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         power=new DockSwitch();power.setContentDescription("Cooler power");light=new DockSwitch();light.setContentDescription("Lighting");
         power.setOnClickListener(v->{if(latest!=null){if(latest.power)queuedTarget=null;send(Protocol.power(!latest.power));}});
         light.setOnClickListener(v->{if(latest!=null){send(Protocol.lighting(!latest.light));}});
-        dock.addView(dockControl("Power","Switch",power),new LinearLayout.LayoutParams(0,-2,1));View space=new View(this);dock.addView(space,new LinearLayout.LayoutParams(dp(8),1));dock.addView(dockControl("Lighting","Lighting",light),new LinearLayout.LayoutParams(0,-2,1));add(main,dock);gap(main,8);
+        dock.addView(dockControl("Power","Switch",power),new LinearLayout.LayoutParams(0,-2,1));View space=new View(this);dock.addView(space,new LinearLayout.LayoutParams(dp(8),1));dock.addView(dockControl("Lighting","Lighting",light),new LinearLayout.LayoutParams(0,-2,1));add(main,dock);gap(main,10);add(main,sessionCard());gap(main,8);
         render();
     }
     private boolean aiReady(){return latest!=null&&latest.power&&latest.ai&&pendingMode==0&&ble!=null&&ble.usable()&&SystemClock.elapsedRealtime()-lastUpdate<9000;}
@@ -435,6 +481,7 @@ public class MainActivity extends Activity implements BleController.Listener {
     private void send(byte[] data){if(ble==null||!ble.command(data)){showError("No fresh telemetry · command not sent");render();}}
     private String fmt(float n,String unit){return String.format(Locale.US,"%.1f %s",n,unit);}
     private void render(){
+        renderSession();
         boolean valid=latest!=null&&lastUpdate>0&&SystemClock.elapsedRealtime()-lastUpdate<9000;
         setText(watts,valid?fmt(latest.watts,"W"):"— W");setText(amps,valid?fmt(latest.amps,"A"):"— A");setText(input,valid?fmt(latest.input,"V"):"— V");setText(output,valid?fmt(latest.output,"V"):"— V");watts.setContentDescription("Power "+watts.getText());amps.setContentDescription("Current "+amps.getText());thermal.update(valid,valid?latest.cold:0,valid?latest.hot:0);
         setText(power,!valid?"—":latest.power?"ON":"OFF");setText(light,!valid?"—":latest.light?"ON":"OFF");int powerState=!valid?0:latest.power?2:1;int lightState=!valid?0:latest.light?2:1;if(renderedPower!=powerState){renderedPower=powerState;power.updateState(powerState);power.setContentDescription("Cooler power "+power.getText());}if(renderedLight!=lightState){renderedLight=lightState;light.updateState(lightState);light.setContentDescription("Lighting "+light.getText());}
