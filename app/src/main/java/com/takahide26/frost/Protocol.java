@@ -47,13 +47,13 @@ public final class Protocol {
     public static final class Status {
         public final float cold,hot,input,output,watts,amps,target,voltageSet;
         public final boolean power,light,ai;
-        public final int mode;
+        public final int mode,rawMode,rawAi;
         private Status(byte[] b){
             ByteBuffer v=ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
             cold=v.getFloat(7);hot=v.getFloat(11);input=v.getFloat(15);output=v.getFloat(19);
             watts=v.getFloat(24);amps=v.getFloat(28);light=b[32]!=0;ai=b[36]!=0;target=v.getFloat(39);
             voltageSet=v.getFloat(43);power=b[48]!=0;
-            int raw=b[23]&255;
+            rawMode=b[23]&255;rawAi=b[36]&255;int raw=rawMode;
             mode=ai?AI:raw==3&&voltageSet>=13.5f&&output>=13f?OVERCLOCK:raw>=1&&raw<=3?raw:0;
         }
         public static Status parse(byte[] b){
