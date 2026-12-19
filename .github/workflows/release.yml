@@ -59,14 +59,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='13' versionName='0.4.4-alpha'"
-          cp "$apk" Frost-v0.4.4-alpha.apk
-          sha256sum Frost-v0.4.4-alpha.apk > Frost-v0.4.4-alpha.apk.sha256
-          if gh release view v0.4.4-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='14' versionName='0.4.5-alpha'"
+          cp "$apk" Frost-v0.4.5-alpha.apk
+          sha256sum Frost-v0.4.5-alpha.apk > Frost-v0.4.5-alpha.apk.sha256
+          if gh release view v0.4.5-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.4-alpha Frost-v0.4.4-alpha.apk Frost-v0.4.4-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.4 Alpha" --notes "Fix AI target slider touch and drag while mode confirmation is pending. Queue temperature changes until AI mode is confirmed; restore actual device value on failure. Copy BLE diagnostics from Settings. AI voltage remains read-only until the command is verified."
+          gh release create v0.4.5-alpha Frost-v0.4.5-alpha.apk Frost-v0.4.5-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.5 Alpha" --notes "Correct AI telemetry flag from byte 36 to byte 38, verified against official WeChat GATT capture. Fix false fallback to preset mode and blocked temperature target writes. Regression tests replay captured AI entry, regulation, target changes and exit. Existing signing key and package retained."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
