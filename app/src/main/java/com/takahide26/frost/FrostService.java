@@ -38,7 +38,7 @@ public final class FrostService extends Service implements BleController.Listene
     private long bubbleEpoch=-1L;
     private final TextView[] modes=new TextView[5];
     private final String[] names={"Eco\n5V","Standard\n9V","Balanced\n12V","Overclock\n14V","AI Control"};
-    private int pendingMode; private long pendingUntil;
+    private final OverlayPending pending=new OverlayPending();
     private int posX=0,posY=0;
     
     public final class LocalBinder extends Binder { FrostService service(){return FrostService.this;} }
@@ -59,7 +59,7 @@ public final class FrostService extends Service implements BleController.Listene
     private boolean fresh(){return latest!=null&&ble.usable()&&SystemClock.elapsedRealtime()-lastUpdate<9000;}
     @Override public void state(String value,boolean link){
         state=value;connected=link;
-        if(!link){latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;bubbleEpoch=-1L;handler.removeCallbacks(bubbleFlip);}
+        if(!link){latest=null;lastUpdate=0;pending.clear();bubbleEpoch=-1L;handler.removeCallbacks(bubbleFlip);}
         if(value.startsWith("Scanning")||value.startsWith("Connecting")||link)found.clear();
         if(screen!=null)screen.state(value,link);
         refresh();
@@ -69,7 +69,7 @@ public final class FrostService extends Service implements BleController.Listene
     }
     @Override public void status(Protocol.Status value){
         latest=value;lastUpdate=SystemClock.elapsedRealtime();
-        if(pendingMode==value.mode&&value.power){pendingMode=0;pendingUntil=0;}
+        pending.observe(value.power,value.light,value.mode,lastUpdate);
         if(screen!=null)screen.status(value);refresh();
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
@@ -100,7 +100,7 @@ public final class FrostService extends Service implements BleController.Listene
         TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setGravity(Gravity.CENTER);v.setIncludeFontPadding(false);return v;
     }
     private TextView button(String value){
-        TextView v=text(value,13,WHITE);v.setMinHeight(dp(42));v.setPadding(dp(8),dp(7),dp(8),dp(7));v.setBackground(shape(0xff202735,LINE,10));return v;
+        TextView v=text(value,13,WHITE);v.setMinHeight(dp(42));v.setPadding(dp(8),dp(7),dp(8),dp(7));v.setBackground(shape(0xff15191f,0xff303640,12));return v;
     }
     private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
     private void add(LinearLayout parent,View v){parent.addView(v,new LinearLayout.LayoutParams(-1,-2));}
@@ -123,15 +123,15 @@ public final class FrostService extends Service implements BleController.Listene
             bubble=new BubbleView();bubble.setContentDescription("Frost controls, drag to move");
             floating=bubble;drag(bubble,()->show(true));
         }else{
-            LinearLayout panelView=new LinearLayout(this);panelView.setOrientation(LinearLayout.VERTICAL);panelView.setPadding(dp(10),dp(8),dp(10),dp(8));panelView.setBackground(shape(BG,LINE,16));
+            LinearLayout panelView=new LinearLayout(this);panelView.setOrientation(LinearLayout.VERTICAL);panelView.setPadding(dp(10),dp(8),dp(10),dp(8));panelView.setBackground(shape(0xff080a0d,0xff303640,20));
             LinearLayout top=row();TextView header=text("FROST",17,WHITE);header.setTypeface(Typeface.DEFAULT,Typeface.BOLD_ITALIC);header.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);header.setMinHeight(dp(42));top.addView(header,new LinearLayout.LayoutParams(0,-2,1));drag(header,()->show(false));
-            TextView collapse=button("−");collapse.setContentDescription("Minimize overlay");top.addView(collapse,new LinearLayout.LayoutParams(dp(44),-2));collapse.setOnClickListener(v->show(false));
-            TextView close=button("×");close.setContentDescription("Stop overlay");top.addView(close,new LinearLayout.LayoutParams(dp(44),-2));close.setOnClickListener(v->disableOverlay());add(panelView,top);
+            TextView collapse=text("−",23,WHITE);collapse.setMinHeight(dp(44));collapse.setBackground(shape(0xff15181f,0,14));collapse.setContentDescription("Minimize overlay");top.addView(collapse,new LinearLayout.LayoutParams(dp(44),-2));collapse.setOnClickListener(v->show(false));
+            TextView close=text("×",23,WHITE);close.setMinHeight(dp(44));close.setBackground(shape(0xff15181f,0,14));close.setContentDescription("Stop overlay");top.addView(close,new LinearLayout.LayoutParams(dp(44),-2));close.setOnClickListener(v->disableOverlay());add(panelView,top);
             detail=text("Not connected",16,MUTED);detail.setMinHeight(dp(42));add(panelView,detail);
             LinearLayout toggles=row();power=button("Power");lights=button("Lighting");weight(toggles,power);weight(toggles,lights);add(panelView,toggles);
-            power.setOnClickListener(v->{if(fresh())send(Protocol.power(!latest.power),0);});
-            lights.setOnClickListener(v->{if(fresh())send(Protocol.lighting(!latest.light),0);});
-            for(int base=0;base<5;base+=3){LinearLayout r=row();for(int i=base;i<Math.min(5,base+3);i++){final int n=i+1;modes[i]=button(names[i]);weight(r,modes[i]);modes[i].setOnClickListener(v->{if(fresh()&&latest.power)send(Protocol.mode(n),n);});}add(panelView,r);}
+            power.setOnClickListener(v->{if(fresh())send(Protocol.power(!latest.power),OverlayPending.POWER,latest.power?0:1);});
+            lights.setOnClickListener(v->{if(fresh())send(Protocol.lighting(!latest.light),OverlayPending.LIGHT,latest.light?0:1);});
+            for(int base=0;base<5;base+=3){LinearLayout r=row();for(int i=base;i<Math.min(5,base+3);i++){final int n=i+1;modes[i]=button(names[i]);weight(r,modes[i]);modes[i].setOnClickListener(v->{if(fresh()&&latest.power)send(Protocol.mode(n),OverlayPending.MODE,n);});}add(panelView,r);}
             message=text("",11,MUTED);message.setMinHeight(dp(30));add(panelView,message);
             floating=panelView;
         }
@@ -150,10 +150,11 @@ public final class FrostService extends Service implements BleController.Listene
             }
         });
     }
-    private void send(byte[] bytes,int mode){
-        if(!fresh()||!ble.command(bytes)){if(message!=null)message.setText("Not sent · check connection");return;}
-        pendingMode=mode;pendingUntil=SystemClock.elapsedRealtime()+8000;
-        if(message!=null)message.setText("Waiting for cooler…");refresh();
+    private void send(byte[] bytes,int kind,int expected){
+        long now=SystemClock.elapsedRealtime();pending.expire(now);
+        if(pending.busy(kind))return;
+        if(!fresh()||!ble.command(bytes)){pending.fail("Not sent · check connection",now);refresh();return;}
+        pending.begin(kind,expected,now);refresh();
     }
     private void refresh(){
         if(!overlay||floating==null)return;
@@ -161,11 +162,11 @@ public final class FrostService extends Service implements BleController.Listene
         boolean enabled=valid&&latest.power;
         detail.setText(valid?String.format(Locale.US,"%.1f°C   /   %.1f°C   ·   %.1f W",latest.cold,latest.hot,latest.watts):state);
         detail.setTextColor(valid?WHITE:MUTED);
-        boolean pending=pendingUntil>SystemClock.elapsedRealtime();if(!pending)pendingMode=0;
+        long now=SystemClock.elapsedRealtime();pending.expire(now);boolean awaiting=pending.any();String error=pending.error(now);
         power.setText(valid?(latest.power?"Power ON":"Power OFF"):"Power —");lights.setText(valid?(latest.light?"Light ON":"Light OFF"):"Light —");
-        power.setEnabled(valid);lights.setEnabled(valid);power.setAlpha(valid?1f:.45f);lights.setAlpha(valid?1f:.45f);
-        for(int i=0;i<5;i++){boolean selected=enabled&&(pendingMode!=0?pendingMode:latest.mode)==i+1;modes[i].setEnabled(enabled);modes[i].setAlpha(enabled?1f:.45f);modes[i].setBackground(shape(selected?BLUE:0xff202735,LINE,10));}
-        message.setText(!valid?"Open FROST to connect":pending?"Waiting for device confirmation":latest.power&&latest.mode==Protocol.OVERCLOCK?"Overclock · keep airflow clear":"Tap − to collapse");
+        power.setEnabled(valid&&!pending.busy(OverlayPending.POWER));lights.setEnabled(valid&&!pending.busy(OverlayPending.LIGHT));power.setAlpha(power.isEnabled()?1f:.6f);lights.setAlpha(lights.isEnabled()?1f:.6f);
+        for(int i=0;i<5;i++){boolean selected=enabled&&(pending.mode()!=0?pending.mode():latest.mode)==i+1;modes[i].setEnabled(enabled&&!pending.busy(OverlayPending.MODE)&&!pending.busy(OverlayPending.POWER));modes[i].setAlpha(enabled?1f:.45f);modes[i].setBackground(shape(selected?0xff162b51:0xff11151d,selected?BLUE:0xff303640,12));}
+        message.setText(!valid?"Open FROST to connect":awaiting?"Waiting for device confirmation":!error.isEmpty()?error:latest.power&&latest.mode==Protocol.OVERCLOCK?"Overclock · keep airflow clear":"Tap − to collapse");
     }
     /** Alternate readings without changing the underlying BLE poll interval. */
     private void updateBubbleClock(boolean valid){
@@ -188,7 +189,7 @@ public final class FrostService extends Service implements BleController.Listene
             for(int i=0;i<6;i++){c.save();c.rotate(i*60,cx,cy);c.drawLine(cx,cy,cx,cy-r,paint);c.drawLine(cx,cy-r*.58f,cx-r*.29f,cy-r*.83f,paint);c.drawLine(cx,cy-r*.58f,cx+r*.29f,cy-r*.83f,paint);c.restore();}paint.setStyle(Paint.Style.FILL);
         }
         @Override protected void onDraw(Canvas c){
-            float cx=getWidth()/2f,cy=getHeight()/2f;paint.setStyle(Paint.Style.FILL);paint.setColor(0xff3159ec);c.drawPath(outline,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xff7898ff);c.drawPath(outline,paint);paint.setStyle(Paint.Style.FILL);
+            float cx=getWidth()/2f,cy=getHeight()/2f;paint.setStyle(Paint.Style.FILL);paint.setColor(0xff000000);c.drawPath(outline,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xff363b46);c.drawPath(outline,paint);paint.setStyle(Paint.Style.FILL);
             snow(c,cx,reading.isEmpty()?cy:dp(19),reading.isEmpty()?dp(15):dp(10));
             if(!reading.isEmpty()){paint.setColor(WHITE);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(13));float width=paint.measureText(reading);if(width>getWidth()-dp(8))paint.setTextSize(dp(13)*(getWidth()-dp(8))/width);c.drawText(reading,cx,dp(45),paint);}
         }
