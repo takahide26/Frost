@@ -24,7 +24,7 @@ final class BleController {
     private BluetoothLeScanner scanner;
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic tx,rx;
-    private boolean scanning,ready,busy,closed,manual=true;
+    private boolean scanning,ready,busy,closed,manual=true,inFlightControl; private int quickPolls;
     private int mtu=23,retries;
     private long lastStatus;
     private BluetoothDevice lastDevice;
@@ -95,7 +95,7 @@ final class BleController {
         });}
         @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] value){byte[] copy=value.clone();h.post(()->receive(g,c,copy));}
         @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c){byte[] v=c.getValue();if(v!=null){byte[] copy=v.clone();h.post(()->receive(g,c,copy));}}
-        @Override public void onCharacteristicWrite(BluetoothGatt g,BluetoothGattCharacteristic c,int status){h.post(()->{if(g!=gatt||!busy||!WRITE.equals(c.getUuid()))return;h.removeCallbacks(writeTimeout);busy=false;if(status!=0){drop("Bluetooth write failed",true);return;}sendNext();});}
+        @Override public void onCharacteristicWrite(BluetoothGatt g,BluetoothGattCharacteristic c,int status){h.post(()->{if(g!=gatt||!busy||!WRITE.equals(c.getUuid()))return;h.removeCallbacks(writeTimeout);busy=false;if(status!=0){drop("Bluetooth write failed",true);return;}if(inFlightControl){quickPolls=2;h.removeCallbacks(poll);h.postDelayed(poll,180);}inFlightControl=false;sendNext();});}
     };
     private void subscribe(BluetoothGatt g){
         if(subscribing||ready||g!=gatt)return;
@@ -119,7 +119,7 @@ final class BleController {
         if(lastStatus==0){if(++initialPolls>4){drop("No valid X8 telemetry",false);return;}}
         else if(SystemClock.elapsedRealtime()-lastStatus>9000){drop("Telemetry lost",true);return;}
         if(!busy&&queue.isEmpty())enqueue(Protocol.poll());
-        h.postDelayed(this,2800);
+        long delay=2800;if(quickPolls>0){quickPolls--;delay=1600;}h.postDelayed(this,delay);
     }};
     private int initialPolls;
     boolean command(byte[] data){if(!usable()||queue.size()>3)return false;enqueue(data);return true;}
@@ -127,7 +127,7 @@ final class BleController {
     private final Runnable writeTimeout=()->{if(busy)drop("Write timed out",true);};
     private void sendNext(){
         if(busy||!ready||gatt==null||queue.isEmpty())return;
-        byte[] b=queue.removeFirst();busy=true;boolean ok;
+        byte[] b=queue.removeFirst();busy=true;inFlightControl=b.length>=9&&b[1]==2&&!((b[2]&255)==255&&(b[3]&255)==255);boolean ok;
         try{
             if(Build.VERSION.SDK_INT>=33)ok=gatt.writeCharacteristic(tx,b,BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)==BluetoothStatusCodes.SUCCESS;
             else{tx.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);tx.setValue(b);ok=gatt.writeCharacteristic(tx);}
@@ -138,7 +138,7 @@ final class BleController {
     private final Runnable reconnect=()->{if(!manual&&!closed&&lastDevice!=null&&enabled())open(lastDevice);};
     private void reset(){
         h.removeCallbacks(poll);h.removeCallbacks(writeTimeout);h.removeCallbacks(connectTimeout);h.removeCallbacks(mtuFallback);
-        ready=false;subscribing=false;busy=false;lastStatus=0;initialPolls=0;mtu=23;queue.clear();decoder.clear();tx=null;rx=null;
+        ready=false;subscribing=false;busy=false;inFlightControl=false;quickPolls=0;lastStatus=0;initialPolls=0;mtu=23;queue.clear();decoder.clear();tx=null;rx=null;
         BluetoothGatt old=gatt;gatt=null;if(old!=null)try{old.disconnect();old.close();}catch(RuntimeException ignored){}
     }
     private void drop(String msg,boolean retry){reset();listener.state(msg,false);if(retry&&!manual&&!closed&&retries++<3){h.removeCallbacks(reconnect);h.postDelayed(reconnect,3000);}}

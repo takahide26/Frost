@@ -29,6 +29,9 @@ public final class Protocol {
     public static byte[] config(){return frame(2,0xffff,new byte[0]);}
     public static byte[] lighting(boolean on){return flag(2,on?1:0);}
     public static byte[] power(boolean on){return flag(10,on?1:0);}
+    public static int presetVoltage(int m){
+        switch(m){case ECO:return 5;case STANDARD:return 9;case BALANCED:return 12;case OVERCLOCK:return 14;default:throw new IllegalArgumentException("No fixed preset");}
+    }
     public static byte[] mode(int m){
         switch(m){
             case ECO:case STANDARD:case BALANCED:return flag(1,m);

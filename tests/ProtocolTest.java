@@ -5,6 +5,7 @@ public class ProtocolTest{
  static void eq(byte[] actual,String expected){if(!java.util.Arrays.equals(actual,h(expected)))throw new AssertionError(HexFormat.of().formatHex(actual)+" != "+expected);}
  static void close(float a,float b){if(Math.abs(a-b)>.02)throw new AssertionError(a+" != "+b);}
  public static void main(String[] args){
+ for(int m=1;m<=4;m++)if(Protocol.presetVoltage(m)!=new int[]{5,9,12,14}[m-1])throw new AssertionError("preset voltage");
  eq(Protocol.poll(),"aa 01 ff ff 00 00 19 e4 bb");
  eq(Protocol.config(),"aa 02 ff ff 00 00 5d e4 bb");
  eq(Protocol.mode(1),"aa 02 01 00 01 00 01 ac 39 bb");
