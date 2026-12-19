@@ -59,14 +59,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='15' versionName='0.4.6-alpha'"
-          cp "$apk" Frost-v0.4.6-alpha.apk
-          sha256sum Frost-v0.4.6-alpha.apk > Frost-v0.4.6-alpha.apk.sha256
-          if gh release view v0.4.6-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='16' versionName='0.4.7-alpha'"
+          cp "$apk" Frost-v0.4.7-alpha.apk
+          sha256sum Frost-v0.4.7-alpha.apk > Frost-v0.4.7-alpha.apk.sha256
+          if gh release view v0.4.7-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.6-alpha Frost-v0.4.6-alpha.apk Frost-v0.4.6-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.6 Alpha" --notes "Signal AMOLED visual polish: hide stored voltage setpoint in AI mode, align labels and readings, compact chart and controls, use equal-width preset tabs. Actual output voltage remains live. BLE protocol, AI regulation and signing unchanged."
+          gh release create v0.4.7-alpha Frost-v0.4.7-alpha.apk Frost-v0.4.7-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.7 Alpha" --notes "Signal UI: animated sliding mode capsule with subtle cyan glow, shared graduated ruler for AI target and voltage presets, compact animated switches for power and lighting. AI target commands on release; verified BLE protocol unchanged."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
