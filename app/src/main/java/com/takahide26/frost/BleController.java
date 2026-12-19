@@ -25,7 +25,7 @@ final class BleController {
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic tx,rx;
     private boolean scanning,ready,busy,closed,manual=true,inFlightControl; private int quickPolls;
-    private int mtu=23,retries;
+    private int mtu=23,retries; private String stage="Idle"; private boolean opening; private boolean discovering; private boolean retryScheduled;
     private long lastStatus;
     private BluetoothDevice lastDevice;
     private final Protocol.Decoder decoder=new Protocol.Decoder();
@@ -36,7 +36,7 @@ final class BleController {
         return ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
     }
     boolean enabled(){return adapter!=null&&permitted()&&adapter.isEnabled();}
-    boolean hasLink(){return gatt!=null||scanning;}
+    boolean hasLink(){return gatt!=null||scanning||opening||retryScheduled;}
     boolean usable(){return ready&&lastStatus>0&&SystemClock.elapsedRealtime()-lastStatus<9000;}
     String address(){return lastDevice==null?"":lastDevice.getAddress();}
     private final ScanCallback scanCb=new ScanCallback(){
@@ -47,10 +47,10 @@ final class BleController {
             boolean match=n!=null&&n.toUpperCase(Locale.ROOT).contains("X8");
             boolean service=uuids!=null&&uuids.contains(new ParcelUuid(SERVICE));
             String saved=ctx.getSharedPreferences("frost",0).getString("address","");
-            if(d.getAddress().equals(saved)){listener.found(d,r.getRssi());connect(d);return;}
+            if(d.getAddress().equals(saved)){connect(d);return;}
             if(match||service)listener.found(d,r.getRssi());
         });}
-        @Override public void onScanFailed(int code){h.post(()->{stopScan();listener.state("Scan failed ("+code+")",false);});}
+        @Override public void onScanFailed(int code){h.post(()->{if(!scanning)return;stopScan();listener.state("Scan failed ("+code+")",false);});}
     };
     void scan(){
         if(!enabled()){listener.state("Enable Bluetooth and Nearby devices",false);return;}
@@ -62,35 +62,54 @@ final class BleController {
     }
     private final Runnable scanTimeout=()->{if(scanning){stopScan();listener.state("Scan finished · tap a device",false);}};
     void stopScan(){h.removeCallbacks(scanTimeout);if(scanning&&scanner!=null)try{scanner.stopScan(scanCb);}catch(RuntimeException ignored){}scanning=false;}
-    void connect(BluetoothDevice d){disconnect();manual=false;retries=0;lastDevice=d;open(d);}
-    private void open(BluetoothDevice d){
-        if(closed||manual||!enabled())return;
-        listener.state("Connecting…",false);
-        try{gatt=d.connectGatt(ctx,false,callback,BluetoothDevice.TRANSPORT_LE);h.postDelayed(connectTimeout,20000);}
-        catch(RuntimeException e){drop("Connection failed",false);}
+    void connect(BluetoothDevice d){
+        if(lastDevice!=null&&lastDevice.getAddress().equals(d.getAddress())&&(gatt!=null||opening||retryScheduled))return;
+        disconnect();manual=false;retries=0;lastDevice=d;opening=true;listener.state("Connecting…",false);
+        // Give the scanner and any previous GATT client time to fully release the radio.
+        h.postDelayed(openPending,450);
     }
-    private final Runnable connectTimeout=()->{if(gatt!=null&&!ready)drop("Connection timed out",true);};
-    private final Runnable mtuFallback=()->{if(gatt!=null&&tx!=null&&!ready)subscribe(gatt);};
+    private final Runnable openPending=()->{if(lastDevice!=null)open(lastDevice);};
+    private void handshake(String name){stage=name;listener.state(name,false);h.removeCallbacks(connectTimeout);h.postDelayed(connectTimeout,15000);android.util.Log.d("FrostBLE",name);}
+    private final Runnable discoverPending=()->{
+        BluetoothGatt g=gatt;if(g==null||manual||ready||discovering)return;
+        discovering=true;handshake("Discovering services…");
+        try{if(!g.discoverServices())drop("Service discovery could not start",true);}
+        catch(RuntimeException e){drop("Service discovery error",true);}
+    };
+    private void open(BluetoothDevice d){
+        opening=false;retryScheduled=false;
+        if(closed||manual||!enabled()){listener.state("Bluetooth unavailable",false);return;}
+        if(gatt!=null)return;
+        handshake("Connecting…");
+        try{gatt=d.connectGatt(ctx,false,callback,BluetoothDevice.TRANSPORT_LE);if(gatt==null)drop("Connection could not start",true);}
+        catch(RuntimeException e){drop("Connection failed",true);}
+    }
+    private final Runnable connectTimeout=()->{if(gatt!=null&&!ready)drop(stage.replace("…","")+" timed out",true);};
+    private final Runnable mtuFallback=()->{if(gatt!=null&&tx!=null&&!ready&&!subscribing){if(mtu>=65)subscribe(gatt);else drop("MTU negotiation timed out",true);}};
     private boolean subscribing;
     private final BluetoothGattCallback callback=new BluetoothGattCallback(){
         @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){h.post(()->{
             if(g!=gatt)return;
-            if(status==BluetoothGatt.GATT_SUCCESS&&state==BluetoothProfile.STATE_CONNECTED){listener.state("Discovering services…",false);if(!g.discoverServices())drop("Discovery failed",true);}
+            if(status==BluetoothGatt.GATT_SUCCESS&&state==BluetoothProfile.STATE_CONNECTED){if(!discovering){handshake("Connected · preparing GATT…");h.removeCallbacks(discoverPending);h.postDelayed(discoverPending,550);}}
             else if(state==BluetoothProfile.STATE_DISCONNECTED||status!=BluetoothGatt.GATT_SUCCESS)drop("Disconnected ("+status+")",true);
         });}
         @Override public void onServicesDiscovered(BluetoothGatt g,int status){h.post(()->{
             if(g!=gatt)return;
+            if(!discovering||tx!=null)return;
+            if(status!=0){drop("Discovery failed ("+status+")",true);return;}
             BluetoothGattService service=g.getService(SERVICE);
-            if(status!=0||service==null){drop("Not a compatible X8",false);return;}
+            if(service==null){drop("X8 service not found",true);return;}
             tx=service.getCharacteristic(WRITE);rx=service.getCharacteristic(NOTIFY);
             if(tx==null||rx==null||(tx.getProperties()&BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)==0||(rx.getProperties()&BluetoothGattCharacteristic.PROPERTY_NOTIFY)==0){drop("Unsupported GATT profile",false);return;}
-            if(!g.requestMtu(247))subscribe(g);else h.postDelayed(mtuFallback,4000);
+            handshake("Negotiating BLE MTU…");
+            try{if(!g.requestMtu(247)){drop("MTU request rejected",true);return;}h.postDelayed(mtuFallback,6500);}
+            catch(RuntimeException e){drop("MTU request failed",true);}
         });}
-        @Override public void onMtuChanged(BluetoothGatt g,int m,int status){h.post(()->{if(g!=gatt)return;if(status==0)mtu=m;h.removeCallbacks(mtuFallback);subscribe(g);});}
+        @Override public void onMtuChanged(BluetoothGatt g,int m,int status){h.post(()->{if(g!=gatt||tx==null||ready||subscribing)return;if(status==0)mtu=m;h.removeCallbacks(mtuFallback);if(status!=0||mtu<65){drop("MTU negotiation failed ("+status+", "+mtu+")",true);return;}subscribe(g);});}
         @Override public void onDescriptorWrite(BluetoothGatt g,BluetoothGattDescriptor d,int status){h.post(()->{
-            if(g!=gatt||!CCC.equals(d.getUuid()))return;
+            if(g!=gatt||ready||!subscribing||!CCC.equals(d.getUuid()))return;
             if(status!=0){drop("Notification setup failed",true);return;}
-            ready=true;lastStatus=0;h.removeCallbacks(connectTimeout);listener.state("Waiting for live data…",true);
+            ready=true;stage="Waiting for telemetry";lastStatus=0;h.removeCallbacks(connectTimeout);listener.state("Waiting for live data…",false);
             enqueue(Protocol.config());h.postDelayed(poll,2800);
         });}
         @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] value){byte[] copy=value.clone();h.post(()->receive(g,c,copy));}
@@ -100,7 +119,7 @@ final class BleController {
     private void subscribe(BluetoothGatt g){
         if(subscribing||ready||g!=gatt)return;
         if(mtu<65){drop("BLE MTU too small for telemetry",false);return;}
-        subscribing=true;BluetoothGattDescriptor d=rx.getDescriptor(CCC);
+        subscribing=true;handshake("Enabling notifications…");BluetoothGattDescriptor d=rx.getDescriptor(CCC);
         if(d==null||!g.setCharacteristicNotification(rx,true)){drop("Notifications unsupported",false);return;}
         boolean ok;
         if(Build.VERSION.SDK_INT>=33)ok=g.writeDescriptor(d,BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)==BluetoothStatusCodes.SUCCESS;
@@ -135,13 +154,13 @@ final class BleController {
         if(!ok){drop("Unable to send command",true);return;}
         h.postDelayed(writeTimeout,4000);
     }
-    private final Runnable reconnect=()->{if(!manual&&!closed&&lastDevice!=null&&enabled())open(lastDevice);};
+    private final Runnable reconnect=()->{retryScheduled=false;if(!manual&&!closed&&lastDevice!=null&&enabled())open(lastDevice);else if(!closed)listener.state("Disconnected",false);};
     private void reset(){
-        h.removeCallbacks(poll);h.removeCallbacks(writeTimeout);h.removeCallbacks(connectTimeout);h.removeCallbacks(mtuFallback);
+        h.removeCallbacks(poll);h.removeCallbacks(writeTimeout);h.removeCallbacks(connectTimeout);h.removeCallbacks(mtuFallback);h.removeCallbacks(openPending);h.removeCallbacks(discoverPending);opening=false;discovering=false;
         ready=false;subscribing=false;busy=false;inFlightControl=false;quickPolls=0;lastStatus=0;initialPolls=0;mtu=23;queue.clear();decoder.clear();tx=null;rx=null;
         BluetoothGatt old=gatt;gatt=null;if(old!=null)try{old.disconnect();old.close();}catch(RuntimeException ignored){}
     }
-    private void drop(String msg,boolean retry){reset();listener.state(msg,false);if(retry&&!manual&&!closed&&retries++<3){h.removeCallbacks(reconnect);h.postDelayed(reconnect,3000);}}
-    void disconnect(){manual=true;h.removeCallbacks(reconnect);stopScan();reset();listener.state("Disconnected",false);}
+    private void drop(String msg,boolean retry){android.util.Log.w("FrostBLE",stage+": "+msg);reset();h.removeCallbacks(reconnect);retryScheduled=retry&&!manual&&!closed&&retries<3;if(retryScheduled){retries++;listener.state(msg+" · retry "+retries+"/3",false);h.postDelayed(reconnect,3000);}else listener.state(msg,false);}
+    void disconnect(){manual=true;retryScheduled=false;h.removeCallbacks(reconnect);stopScan();reset();listener.state("Disconnected",false);}
     void close(){closed=true;disconnect();h.removeCallbacksAndMessages(null);}
 }
