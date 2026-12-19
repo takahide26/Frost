@@ -1,4 +1,5 @@
 name: Frost release
+# Rebuild with corrected handshake callback declaration
 on:
   workflow_dispatch:
   push:
