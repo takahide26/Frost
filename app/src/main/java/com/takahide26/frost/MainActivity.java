@@ -210,7 +210,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);float visual=-1;int destination=-1;boolean pending;ValueAnimator motion;
         ModeStrip(){super(MainActivity.this);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setWillNotDraw(false);}
         void selectMode(int mode,boolean enabled,boolean waiting){
-            int slot=!enabled||mode<1||mode>5?-1:mode==Protocol.ECO?2:mode==Protocol.STANDARD?0:mode==Protocol.BALANCED?1:mode-1;
+            int slot=!enabled||mode<Protocol.ECO||mode>Protocol.AI?-1:mode-1;
             boolean stateChanged=pending!=waiting;pending=waiting;
             if(destination==slot){if(stateChanged)invalidate();return;}
             destination=slot;if(motion!=null)motion.cancel();
@@ -274,12 +274,12 @@ public class MainActivity extends Activity implements BleController.Listener {
         menuItem(menu,popup,"Settings","Game overlay",active?"Enabled · tap to stop":"Disabled · tap to enable",()->{if(service!=null&&service.overlayActive())service.disableOverlay();else enableOverlay();});
         menuItem(menu,popup,"Input","Release downloads","GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases"))));
         menuItem(menu,popup,"Bluetooth","BLE diagnostics","Copy AI mode and target status",()->copyDiagnostics());
-        TextView version=text("FROST  ·  0.4.9-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
+        TextView version=text("FROST  ·  0.4.10-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
         popup.showAsDropDown(anchor,0,dp(6),Gravity.END);
     }
     private void copyDiagnostics(){
         Protocol.Status s=latest;
-        String report="FROST 0.4.9-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
+        String report="FROST 0.4.10-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
         android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Frost diagnostics",report));Toast.makeText(this,"Diagnostics copied",Toast.LENGTH_SHORT).show();}
     }
     private void enableOverlay(){
@@ -408,7 +408,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         LinearLayout p=col();p.setPadding(dp(12),dp(12),dp(12),dp(8));p.setBackground(shape(0xff05090b,LINE,20));TextView controlTitle=text("Cooling mode",13,MUTED);controlTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));LinearLayout controlHeading=row();controlHeading.addView(controlTitle,new LinearLayout.LayoutParams(0,dp(20),1));controlTitle.setGravity(Gravity.CENTER_VERTICAL);rulerLabel=text("Voltage preset",12,MUTED);rulerLabel.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);controlHeading.addView(rulerLabel,new LinearLayout.LayoutParams(-2,dp(20)));add(p,controlHeading);gap(p,6);
         modeStatus=text("",11,ICE);modeStatus.setVisibility(View.GONE);
         ModeStrip m=new ModeStrip();modeStrip=m;m.setBackground(shape(0xff05090b,LINE,17));m.setPadding(dp(3),dp(3),dp(3),dp(3));
-        for(int k:new int[]{1,2,0,3,4}){final int n=k+1;mode[k]=button(MODES[k]);mode[k].setTextSize(12);mode[k].setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);mode[k].setPadding(dp(1),dp(7),dp(1),dp(7));mode[k].setMinHeight(dp(46));mode[k].setMaxLines(2);mode[k].setBackground(new RippleDrawable(ColorStateList.valueOf(0x2255e4f4),null,shape(WHITE,0,14)));m.addView(mode[k],new LinearLayout.LayoutParams(0,dp(46),1));mode[k].setOnClickListener(v->choose(n));}add(p,m);gap(p,8);
+        for(int k=0;k<MODES.length;k++){final int n=k+1;mode[k]=button(MODES[k]);mode[k].setTextSize(12);mode[k].setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);mode[k].setPadding(dp(1),dp(7),dp(1),dp(7));mode[k].setMinHeight(dp(46));mode[k].setMaxLines(2);mode[k].setBackground(new RippleDrawable(ColorStateList.valueOf(0x2255e4f4),null,shape(WHITE,0,14)));m.addView(mode[k],new LinearLayout.LayoutParams(0,dp(46),1));mode[k].setOnClickListener(v->choose(n));}add(p,m);gap(p,8);
         controlSlot=new FrameLayout(this);p.addView(controlSlot,new LinearLayout.LayoutParams(-1,dp(55)));
         voltage=new RulerBar(false);controlSlot.addView(voltage,new FrameLayout.LayoutParams(-1,-1));
         voltage.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
