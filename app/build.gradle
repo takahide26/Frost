@@ -6,8 +6,8 @@ android {
         applicationId 'com.takahide26.frost'
         minSdk 26
         targetSdk 35
-        versionCode 15
-        versionName '0.4.6-alpha'
+        versionCode 16
+        versionName '0.4.7-alpha'
     }
     signingConfigs {
         release {
