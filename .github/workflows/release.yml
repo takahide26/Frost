@@ -35,6 +35,8 @@ jobs:
         run: |
           javac -d /tmp/frost-test app/src/main/java/com/takahide26/frost/Protocol.java tests/ProtocolTest.java
           java -cp /tmp/frost-test ProtocolTest
+          javac -d /tmp/frost-test app/src/main/java/com/takahide26/frost/OverlayPending.java tests/OverlayPendingTest.java
+          java -cp /tmp/frost-test com.takahide26.frost.OverlayPendingTest
       - name: Restore persistent signing key
         env:
           KEY_B64: ${{ secrets.FROST_KEYSTORE_BASE64 }}
@@ -57,14 +59,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='7' versionName='0.3.2-alpha'"
-          cp "$apk" Frost-v0.3.2-alpha.apk
-          sha256sum Frost-v0.3.2-alpha.apk > Frost-v0.3.2-alpha.apk.sha256
-          if gh release view v0.3.2-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='8' versionName='0.3.3-alpha'"
+          cp "$apk" Frost-v0.3.3-alpha.apk
+          sha256sum Frost-v0.3.3-alpha.apk > Frost-v0.3.3-alpha.apk.sha256
+          if gh release view v0.3.3-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.3.2-alpha Frost-v0.3.2-alpha.apk Frost-v0.3.2-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.3.2 Alpha" --notes "Snowflake squircle overlay hotkey, temperature/watt display alternates every 5 seconds on fresh telemetry. Scan and cooler power controls are mutually exclusive. BLE protocol unchanged."
+          gh release create v0.3.3-alpha Frost-v0.3.3-alpha.apk Frost-v0.3.3-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.3.3 Alpha" --notes "Power, lighting and profile confirmations tracked independently from device telemetry; AMOLED snowflake hotkey, renewed expanded overlay, custom settings menu. Added confirmation regression tests."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
