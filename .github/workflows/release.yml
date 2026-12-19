@@ -59,14 +59,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='9' versionName='0.4.0-alpha'"
-          cp "$apk" Frost-v0.4.0-alpha.apk
-          sha256sum Frost-v0.4.0-alpha.apk > Frost-v0.4.0-alpha.apk.sha256
-          if gh release view v0.4.0-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='10' versionName='0.4.1-alpha'"
+          cp "$apk" Frost-v0.4.1-alpha.apk
+          sha256sum Frost-v0.4.1-alpha.apk > Frost-v0.4.1-alpha.apk.sha256
+          if gh release view v0.4.1-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.0-alpha Frost-v0.4.0-alpha.apk Frost-v0.4.0-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.0 Alpha" --notes "AMOLED Signal dashboard with real 60-second temperature chart, input-to-output power flow, compact profile selector, four-detent voltage ruler, bottom power and light dock. Existing BLE and overlay preserved."
+          gh release create v0.4.1-alpha Frost-v0.4.1-alpha.apk Frost-v0.4.1-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.1 Alpha" --notes "Signal refinement: graph fills left to right from 0 to 60 seconds then rolls, colored endpoint labels and area fills, chevron power flow with chip pins, centered voltage ruler and updated control dock. Existing BLE and overlay preserved."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
