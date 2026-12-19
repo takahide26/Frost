@@ -31,7 +31,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         @Override public void onServiceConnected(ComponentName n,IBinder b){service=((FrostService.LocalBinder)b).service();ble=service.controller();service.attach(MainActivity.this);service.autoScan(getPreferences(0).getBoolean("paused",false));}
         @Override public void onServiceDisconnected(ComponentName n){service=null;ble=null;state("Service disconnected",false);}
     };
-    private TextView conn,scan,input,output,watts,amps,power,light,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint,voltageLabel,aiVoltage; private Integer pendingTarget,queuedTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
+    private TextView conn,scan,input,output,watts,amps,power,light,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint,voltageLabel; private Integer pendingTarget,queuedTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
     private final TextView[] mode=new TextView[5];private LinearLayout devices,targetPanel;
     private SeekBar target;private PresetBar voltage;private boolean linked,dragging,targetDirty,voltageDragging; private SignalChart thermal;  private int renderedPower=-1,renderedLight=-1; private int renderedMode=-99; private boolean renderedEnabled; private int pendingMode; private long pendingUntil; private boolean renderedPending; private long errorUntil; private String errorMessage="";
     private final Handler h=new Handler(Looper.getMainLooper());
@@ -125,10 +125,10 @@ public class MainActivity extends Activity implements BleController.Listener {
             float h=dp(26);RectF box=new RectF(x,midpoint-h/2,right,midpoint+h/2);
             p.setStyle(Paint.Style.FILL);p.setColor((color&0xffffff)|0x16000000);c.drawRoundRect(box,dp(7),dp(7),p);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(color);c.drawRoundRect(box,dp(7),dp(7),p);
-            p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextSize(dp(11));c.drawText(value,box.centerX(),midpoint+dp(4),p);p.setTypeface(Typeface.DEFAULT);
+            p.setStyle(Paint.Style.FILL);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextSize(dp(11.5f));c.drawText(value,box.centerX(),midpoint+dp(4),p);p.setTypeface(Typeface.DEFAULT);
         }
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);long start=windowStart(SystemClock.elapsedRealtime());float l=dp(29),r=getWidth()-dp(86),t=dp(13),b=getHeight()-dp(25);if(r<=l||b<=t)return;
+            super.onDraw(c);long start=windowStart(SystemClock.elapsedRealtime());float l=dp(28),r=getWidth()-dp(86),t=dp(9),b=getHeight()-dp(23);if(r<=l||b<=t)return;
             float low=-20,high=50;for(Sample s:samples){low=Math.min(low,(float)Math.floor(Math.min(s.cold,s.hot)/10)*10);high=Math.max(high,(float)Math.ceil(Math.max(s.cold,s.hot)/10)*10);}
             float step=high-low>100?20:10;low=(float)Math.floor(low/step)*step;high=(float)Math.ceil(high/step)*step;
             p.setTextSize(dp(11));p.setStrokeWidth(dp(1));p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT);
@@ -220,12 +220,12 @@ public class MainActivity extends Activity implements BleController.Listener {
         menuItem(menu,popup,"Settings","Game overlay",active?"Enabled · tap to stop":"Disabled · tap to enable",()->{if(service!=null&&service.overlayActive())service.disableOverlay();else enableOverlay();});
         menuItem(menu,popup,"Input","Release downloads","GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases"))));
         menuItem(menu,popup,"Bluetooth","BLE diagnostics","Copy AI mode and target status",()->copyDiagnostics());
-        TextView version=text("FROST  ·  0.4.5-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
+        TextView version=text("FROST  ·  0.4.6-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
         popup.showAsDropDown(anchor,0,dp(6),Gravity.END);
     }
     private void copyDiagnostics(){
         Protocol.Status s=latest;
-        String report="FROST 0.4.5-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
+        String report="FROST 0.4.6-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
         android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Frost diagnostics",report));Toast.makeText(this,"Diagnostics copied",Toast.LENGTH_SHORT).show();}
     }
     private void enableOverlay(){
@@ -279,36 +279,36 @@ public class MainActivity extends Activity implements BleController.Listener {
     }
     private LinearLayout flowNode(){LinearLayout l=col();l.setGravity(Gravity.CENTER);l.setPadding(dp(3),dp(6),dp(3),dp(6));l.setBackground(shape(0xff080e10,0xff31535c,12));return l;}
     private TextView centerLabel(String label){TextView t=text(label,12,MUTED);t.setGravity(Gravity.CENTER);return t;}
-    private TextView flowValue(String label,int size){TextView t=text(label,size,WHITE);t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(12,size,1,android.util.TypedValue.COMPLEX_UNIT_SP);return t;}
-    private void flowArrow(LinearLayout l){View arrow=new View(this){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(Canvas c){float y=getHeight()/2f,r=getWidth()-dp(3);p.setColor(ICE);p.setStrokeWidth(dp(1.8f));p.setStrokeCap(Paint.Cap.ROUND);c.drawLine(dp(2),y,r,y,p);c.drawLine(r-dp(6),y-dp(5),r,y,p);c.drawLine(r-dp(6),y+dp(5),r,y,p);}};l.addView(arrow,new LinearLayout.LayoutParams(dp(26),dp(44)));}
-    private LinearLayout dockControl(String label,String glyph,TextView state){LinearLayout l=row();l.setPadding(dp(8),dp(4),dp(6),dp(4));l.setBackground(shape(PANEL,LINE,14));TextView title=text(label,13,WHITE);icon(title,glyph,ICE,false);title.setCompoundDrawablePadding(dp(4));l.addView(title,new LinearLayout.LayoutParams(0,-2,1));state.setTextSize(14);state.setPadding(0,0,0,0);View split=new View(this);split.setBackgroundColor(LINE);l.addView(split,new LinearLayout.LayoutParams(dp(1),dp(25)));l.addView(state,new LinearLayout.LayoutParams(dp(55),dp(48)));l.setOnClickListener(v->{if(state.isEnabled())state.performClick();});return l;}
+    private TextView flowValue(String label,int size){TextView t=text(label,size,WHITE);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(14,size,1,android.util.TypedValue.COMPLEX_UNIT_SP);return t;}
+    private void flowArrow(LinearLayout l){View arrow=new View(this){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(Canvas c){float y=getHeight()/2f,r=getWidth()-dp(3);p.setColor(ICE);p.setStrokeWidth(dp(1.8f));p.setStrokeCap(Paint.Cap.ROUND);c.drawLine(dp(2),y,r,y,p);c.drawLine(r-dp(6),y-dp(5),r,y,p);c.drawLine(r-dp(6),y+dp(5),r,y,p);}};l.addView(arrow,new LinearLayout.LayoutParams(dp(22),dp(40)));}
+    private LinearLayout dockControl(String label,String glyph,TextView state){LinearLayout l=row();l.setPadding(dp(8),dp(4),dp(6),dp(4));l.setBackground(shape(PANEL,LINE,14));TextView title=text(label,14,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(title,glyph,ICE,false);title.setCompoundDrawablePadding(dp(4));l.addView(title,new LinearLayout.LayoutParams(0,-2,1));state.setTextSize(14);state.setPadding(0,0,0,0);View split=new View(this);split.setBackgroundColor(LINE);l.addView(split,new LinearLayout.LayoutParams(dp(1),dp(25)));l.addView(state,new LinearLayout.LayoutParams(dp(55),dp(48)));l.setOnClickListener(v->{if(state.isEnabled())state.performClick();});return l;}
     private void build(){
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);sc.setVerticalScrollBarEnabled(false);
-        LinearLayout main=col();main.setPadding(dp(14),dp(12),dp(14),dp(18));sc.addView(main);
+        LinearLayout main=col();main.setPadding(dp(16),dp(8),dp(16),dp(12));sc.addView(main);
         sc.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=Build.VERSION.SDK_INT>=30?insets.getInsets(WindowInsets.Type.systemBars()):null;if(i!=null)v.setPadding(i.left,i.top,i.right,i.bottom);else v.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());return insets;});
         setContentView(sc);
-        LinearLayout head=row();TextView slash=text("❄",19,ICE);head.addView(slash);TextView logo=text(" FROST",23,WHITE);logo.setTypeface(Typeface.create("sans-serif-black",Typeface.BOLD));logo.setLetterSpacing(.035f);head.addView(logo,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout head=row();TextView slash=text("❄",18,ICE);head.addView(slash);TextView logo=text(" FROST",22,WHITE);logo.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));logo.setLetterSpacing(.025f);head.addView(logo,new LinearLayout.LayoutParams(-2,-2));
         View separator=new View(this);separator.setBackgroundColor(LINE);LinearLayout.LayoutParams sep=new LinearLayout.LayoutParams(dp(1),dp(32));sep.setMargins(dp(10),0,dp(10),0);head.addView(separator,sep);
-        LinearLayout deviceTitle=col();TextView name=text("X8 Pro",16,WHITE);name.setTypeface(Typeface.DEFAULT,Typeface.BOLD);icon(name,"Bluetooth",ICE,false);name.setCompoundDrawablePadding(dp(4));add(deviceTitle,name);gap(deviceTitle,3);conn=text("Disconnected",11,MUTED);conn.setMaxLines(2);add(deviceTitle,conn);head.addView(deviceTitle,new LinearLayout.LayoutParams(0,-2,1));
-        TextView gear=text("",16,WHITE);gear.setGravity(Gravity.CENTER);gear.setPadding(dp(9),dp(9),dp(9),dp(9));icon(gear,"Settings",WHITE,false);gear.setContentDescription("Settings");gear.setOnClickListener(this::settings);head.addView(gear,new LinearLayout.LayoutParams(dp(44),dp(48)));add(main,head);gap(main,7);
+        LinearLayout deviceTitle=col();TextView name=text("X8 Pro",15,WHITE);name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(name,"Bluetooth",ICE,false);name.setCompoundDrawablePadding(dp(4));add(deviceTitle,name);gap(deviceTitle,3);conn=text("Disconnected",12,MUTED);conn.setMaxLines(2);add(deviceTitle,conn);head.addView(deviceTitle,new LinearLayout.LayoutParams(0,-2,1));
+        TextView gear=text("",16,WHITE);gear.setGravity(Gravity.CENTER);gear.setPadding(dp(9),dp(9),dp(9),dp(9));icon(gear,"Settings",WHITE,false);gear.setContentDescription("Settings");gear.setOnClickListener(this::settings);head.addView(gear,new LinearLayout.LayoutParams(dp(44),dp(48)));add(main,head);gap(main,4);
         LinearLayout connection=col();
         scan=button("Scan cooler");LinearLayout.LayoutParams scanLayout=new LinearLayout.LayoutParams(-1,-2);scanLayout.topMargin=dp(8);connection.addView(scan,scanLayout);scan.setOnClickListener(v->{if(ble==null)return;if(ble.hasLink()){getPreferences(0).edit().putBoolean("paused",true).apply();ble.disconnect();}else startScan();});
-        devices=col();add(connection,devices);add(main,connection);gap(main,16);
-        TextView chartTitle=text("Temperature (°C)",15,WHITE);chartTitle.setPadding(dp(29),0,0,0);add(main,chartTitle);gap(main,3);
-        thermal=new SignalChart();main.addView(thermal,new LinearLayout.LayoutParams(-1,dp(252)));gap(main,18);
+        devices=col();add(connection,devices);add(main,connection);gap(main,10);
+        TextView chartTitle=text("Temperature (°C)",14,WHITE);chartTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));add(main,chartTitle);gap(main,2);
+        thermal=new SignalChart();main.addView(thermal,new LinearLayout.LayoutParams(-1,dp(234)));gap(main,10);
         LinearLayout flow=row();
-        LinearLayout source=flowNode();source.setBackground(new CircuitShape(0));source.setPadding(dp(3),dp(7),dp(13),dp(7));add(source,centerLabel("Input"));input=flowValue("— V",20);add(source,input);flow.addView(source,new LinearLayout.LayoutParams(0,dp(65),1));flowArrow(flow);
+        LinearLayout source=flowNode();source.setBackground(new CircuitShape(0));source.setPadding(dp(3),dp(7),dp(13),dp(7));add(source,centerLabel("Input"));input=flowValue("— V",19);add(source,input);flow.addView(source,new LinearLayout.LayoutParams(0,dp(60),1));flowArrow(flow);
         LinearLayout chip=row();chip.setBackground(new CircuitShape(1));chip.setPadding(dp(10),dp(12),dp(8),dp(12));
-        TextView bolt=text("ϟ",31,ICE);bolt.setGravity(Gravity.CENTER);bolt.setTypeface(Typeface.DEFAULT,Typeface.BOLD);chip.addView(bolt,new LinearLayout.LayoutParams(dp(25),-1));View chipLine=new View(this);chipLine.setBackgroundColor(0xff54727a);LinearLayout.LayoutParams chipSep=new LinearLayout.LayoutParams(dp(1),dp(34));chipSep.setMargins(dp(4),0,dp(4),0);chip.addView(chipLine,chipSep);
-        LinearLayout reading=col();reading.setGravity(Gravity.CENTER);watts=flowValue("— W",17);amps=flowValue("— A",15);add(reading,watts);gap(reading,3);add(reading,amps);chip.addView(reading,new LinearLayout.LayoutParams(0,-2,1));flow.addView(chip,new LinearLayout.LayoutParams(0,dp(91),1.3f));flowArrow(flow);
-        LinearLayout sink=flowNode();sink.setBackground(new CircuitShape(2));sink.setPadding(dp(13),dp(7),dp(3),dp(7));add(sink,centerLabel("Output"));output=flowValue("— V",20);add(sink,output);flow.addView(sink,new LinearLayout.LayoutParams(0,dp(65),1));add(main,flow);gap(main,22);
-        LinearLayout p=col();p.setPadding(dp(8),dp(12),dp(8),dp(12));p.setBackground(shape(0xff05090b,LINE,26));View handle=new View(this);handle.setBackground(shape(0xff687c84,0,4));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(42),dp(4));hp.gravity=Gravity.CENTER_HORIZONTAL;p.addView(handle,hp);gap(p,12);
+        TextView bolt=text("ϟ",26,ICE);bolt.setGravity(Gravity.CENTER);bolt.setTypeface(Typeface.DEFAULT,Typeface.BOLD);chip.addView(bolt,new LinearLayout.LayoutParams(dp(25),-1));View chipLine=new View(this);chipLine.setBackgroundColor(0xff54727a);LinearLayout.LayoutParams chipSep=new LinearLayout.LayoutParams(dp(1),dp(34));chipSep.setMargins(dp(4),0,dp(4),0);chip.addView(chipLine,chipSep);
+        LinearLayout reading=col();reading.setGravity(Gravity.CENTER);watts=flowValue("— W",19);amps=flowValue("— A",19);add(reading,watts);gap(reading,2);add(reading,amps);chip.addView(reading,new LinearLayout.LayoutParams(0,-2,1));flow.addView(chip,new LinearLayout.LayoutParams(0,dp(82),1.35f));flowArrow(flow);
+        LinearLayout sink=flowNode();sink.setBackground(new CircuitShape(2));sink.setPadding(dp(13),dp(7),dp(3),dp(7));add(sink,centerLabel("Output"));output=flowValue("— V",19);add(sink,output);flow.addView(sink,new LinearLayout.LayoutParams(0,dp(60),1));add(main,flow);gap(main,12);
+        LinearLayout p=col();p.setPadding(dp(12),dp(12),dp(12),dp(8));p.setBackground(shape(0xff05090b,LINE,20));TextView controlTitle=text("Cooling mode",13,MUTED);controlTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));add(p,controlTitle);gap(p,8);
         modeStatus=text("",11,ICE);modeStatus.setVisibility(View.GONE);
-        LinearLayout m=row();m.setBackground(shape(0xff05090b,LINE,32));m.setPadding(dp(3),dp(3),dp(3),dp(3));
-        for(int k:new int[]{1,2,0,3,4}){final int n=k+1;mode[k]=button(MODES[k]);mode[k].setTextSize(13);mode[k].setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);mode[k].setPadding(dp(1),dp(7),dp(1),dp(7));mode[k].setMinHeight(dp(52));mode[k].setMaxLines(2);m.addView(mode[k],new LinearLayout.LayoutParams(0,dp(54),k==0?1.15f:1));mode[k].setOnClickListener(v->{pulse(v);choose(n);});}add(p,m);gap(p,18);
+        LinearLayout m=row();m.setBackground(shape(0xff05090b,LINE,17));m.setPadding(dp(3),dp(3),dp(3),dp(3));
+        for(int k:new int[]{1,2,0,3,4}){final int n=k+1;mode[k]=button(MODES[k]);mode[k].setTextSize(12);mode[k].setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);mode[k].setPadding(dp(1),dp(7),dp(1),dp(7));mode[k].setMinHeight(dp(46));mode[k].setMaxLines(2);m.addView(mode[k],new LinearLayout.LayoutParams(0,dp(46),1));mode[k].setOnClickListener(v->{pulse(v);choose(n);});}add(p,m);gap(p,12);
         LinearLayout voltageCard=col();
-        LinearLayout voltageHeader=row();voltageLabel=text("Voltage",15,MUTED);icon(voltageLabel,"Voltage",ICE,false);voltageHeader.addView(voltageLabel,new LinearLayout.LayoutParams(0,-2,1));voltageValue=text("— V",25,WHITE);voltageValue.setTypeface(Typeface.DEFAULT,Typeface.BOLD);voltageValue.setGravity(Gravity.CENTER);voltageValue.setBackground(shape(0xff07171b,0xff63c4d2,13));voltageHeader.addView(voltageValue,new LinearLayout.LayoutParams(dp(112),dp(43)));
-        aiVoltage=text("",11,MUTED);aiVoltage.setGravity(Gravity.CENTER);aiVoltage.setMaxLines(2);voltageHeader.addView(aiVoltage,new LinearLayout.LayoutParams(0,dp(43),1));add(voltageCard,voltageHeader);gap(voltageCard,8);
+        LinearLayout voltageHeader=row();voltageLabel=text("Voltage",14,WHITE);voltageLabel.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));icon(voltageLabel,"Voltage",ICE,false);voltageHeader.addView(voltageLabel,new LinearLayout.LayoutParams(0,-2,1));voltageValue=text("— V",22,WHITE);voltageValue.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));voltageValue.setGravity(Gravity.CENTER);voltageValue.setBackground(shape(0xff07171b,0xff63c4d2,13));voltageHeader.addView(voltageValue,new LinearLayout.LayoutParams(dp(100),dp(38)));
+        add(voltageCard,voltageHeader);gap(voltageCard,4);
         controlSlot=new FrameLayout(this);voltageCard.addView(controlSlot,new LinearLayout.LayoutParams(-1,dp(65)));
         voltage=new PresetBar();controlSlot.addView(voltage,new FrameLayout.LayoutParams(-1,-1));add(p,voltageCard);gap(p,6);
         voltage.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -316,7 +316,7 @@ public class MainActivity extends Activity implements BleController.Listener {
             public void onStopTrackingTouch(SeekBar s){voltageDragging=false;if(latest!=null&&latest.power&&ble!=null&&ble.usable()&&s.isEnabled())choose(s.getProgress()+1);else render();}
             public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){setText(voltageValue,String.format(Locale.US,"%.1f V",(float)Protocol.presetVoltage(progress+1)));if(!voltageDragging&&s.isEnabled()&&ble!=null&&ble.usable()){voltage.animateTo(progress);choose(progress+1);}}}
         });
-        targetPanel=col();targetPanel.setPadding(dp(10),0,dp(10),0);
+        targetPanel=col();targetPanel.setPadding(dp(2),0,dp(2),0);
         target=new SeekBar(this);target.setMax(50);target.setProgress(0);target.setContentDescription("AI cooling target temperature, minus 25 to plus 25 Celsius");target.setProgressTintList(ColorStateList.valueOf(ICE));target.setProgressBackgroundTintList(ColorStateList.valueOf(0xff263d44));target.setThumbTintList(ColorStateList.valueOf(ICE));targetPanel.addView(target,new LinearLayout.LayoutParams(-1,dp(43)));
         LinearLayout marks=row();for(String s:new String[]{"−25°C","0°C","+25°C"}){TextView mark=text(s,11,MUTED);mark.setGravity(s.startsWith("−")?Gravity.START:s.startsWith("+")?Gravity.END:Gravity.CENTER);marks.addView(mark,new LinearLayout.LayoutParams(0,-2,1));}marks.setPadding(dp(9),0,dp(9),0);add(targetPanel,marks);
         target.setOnTouchListener((v,event)->{int action=event.getActionMasked();if(action==MotionEvent.ACTION_DOWN){targetCanceled=false;v.getParent().requestDisallowInterceptTouchEvent(true);}else if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){targetCanceled=action==MotionEvent.ACTION_CANCEL;v.getParent().requestDisallowInterceptTouchEvent(false);}return false;});
@@ -326,8 +326,8 @@ public class MainActivity extends Activity implements BleController.Listener {
             public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){chosenTarget=progress-25;setText(voltageValue,chosenTarget+" °C");if(!dragging)applyAiTarget(chosenTarget);}}
         });
         controlSlot.addView(targetPanel,new FrameLayout.LayoutParams(-1,-1));targetPanel.setVisibility(View.GONE);
-        notice=text("",11,MUTED);notice.setMaxLines(2);notice.setGravity(Gravity.CENTER_VERTICAL);p.addView(notice,new LinearLayout.LayoutParams(-1,dp(29)));
-        add(main,p);gap(main,14);
+        notice=text("",12,MUTED);notice.setMaxLines(2);notice.setGravity(Gravity.CENTER_VERTICAL);p.addView(notice,new LinearLayout.LayoutParams(-1,dp(29)));
+        add(main,p);gap(main,10);
         LinearLayout dock=row();
         power=button("—");power.setContentDescription("Cooler power");light=button("—");light.setContentDescription("Lighting");
         power.setOnClickListener(v->{if(latest!=null){if(latest.power)queuedTarget=null;pulse(v);send(Protocol.power(!latest.power));}});
@@ -392,7 +392,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         if(expired)showError(queuedTarget!=null?"AI not confirmed · target not sent":"Profile not confirmed · device status restored");if(expired||!valid||!latest.power){pendingMode=0;pendingUntil=0;queuedTarget=null;}
         int shown=pendingMode!=0?pendingMode:active;
         
-        boolean enabled=valid&&latest.power;if(renderedMode!=shown||renderedEnabled!=enabled||renderedPending!=(pendingMode!=0)){renderedMode=shown;renderedEnabled=enabled;renderedPending=pendingMode!=0;for(int i=0;i<5;i++){boolean selected=enabled&&shown==i+1;mode[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(selected?(renderedPending?0xff10282d:0xff0c343a):0xff05090b,selected?ICE:0,20),null));mode[i].setTextColor(selected?(renderedPending?ICE:WHITE):MUTED);mode[i].setTypeface(Typeface.DEFAULT,Typeface.NORMAL);mode[i].setContentDescription(MODES[i]+(selected?(renderedPending?", awaiting device":", active"):""));mode[i].setEnabled(enabled);mode[i].setAlpha(enabled?1f:.48f);}}
+        boolean enabled=valid&&latest.power;if(renderedMode!=shown||renderedEnabled!=enabled||renderedPending!=(pendingMode!=0)){renderedMode=shown;renderedEnabled=enabled;renderedPending=pendingMode!=0;for(int i=0;i<5;i++){boolean selected=enabled&&shown==i+1;mode[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(selected?(renderedPending?0xff10282d:0xff0c343a):0xff05090b,selected?ICE:0,14),null));mode[i].setTextColor(selected?(renderedPending?ICE:WHITE):MUTED);mode[i].setTypeface(Typeface.create(selected?"sans-serif-medium":"sans-serif",Typeface.NORMAL));mode[i].setContentDescription(MODES[i]+(selected?(renderedPending?", awaiting device":", active"):""));mode[i].setEnabled(enabled);mode[i].setAlpha(enabled?1f:.48f);}}
         power.setVisibility(View.VISIBLE);scan.setVisibility(valid?View.GONE:View.VISIBLE);power.setEnabled(valid);light.setEnabled(valid);power.setTextColor(powerState==2?ICE:WHITE);light.setTextColor(lightState==2?ICE:WHITE);power.setAlpha(valid?1f:.5f);light.setAlpha(valid?1f:.5f);
         boolean aiShown=valid&&latest.power&&shown==Protocol.AI;
         boolean aiActive=aiShown&&aiReady();
@@ -408,17 +408,16 @@ public class MainActivity extends Activity implements BleController.Listener {
         if(aiShown){
             if(!dragging&&pendingTarget==null&&queuedTarget==null)syncTarget();
             setText(voltageValue,chosenTarget+" °C");voltageValue.setTextColor(pendingTarget!=null||queuedTarget!=null?ICE:WHITE);
-            setText(aiVoltage,valid?"Voltage setpoint\n"+fmt(latest.voltageSet,"V"):"Voltage setpoint\n— V");aiVoltage.setContentDescription("Reported voltage setpoint, read only: "+aiVoltage.getText());
             voltageValue.setContentDescription("AI target temperature "+voltageValue.getText());
         }else{
-            voltageValue.setTextColor(WHITE);setText(aiVoltage,"");
+            voltageValue.setTextColor(WHITE);
             if(!voltageDragging){if(preset){voltage.animateTo(shown-1);setText(voltageValue,String.format(Locale.US,"%.1f V",(float)Protocol.presetVoltage(shown)));}
                 else{voltage.setProgress(0);voltage.snapVisual(0);setText(voltageValue,"— V");}}
             voltageValue.setContentDescription("Voltage preset");
         }
         if(SystemClock.elapsedRealtime()<errorUntil)setText(notice,errorMessage);
         else if(!valid)setText(notice,"Connect a compatible cooler to enable controls.");
-        else if(aiShown)setText(notice,queuedTarget!=null?"Target queued · awaiting AI confirmation":pendingTarget!=null?"Applying target · awaiting device":aiActive?"Adjust target · AI manages voltage":"Adjust target · sends after AI confirms");
+        else if(aiShown)setText(notice,queuedTarget!=null?"Target queued · awaiting AI confirmation":pendingTarget!=null?"Applying target · awaiting device":aiActive?"Automatic power control":"Target sends after AI confirms");
         else if(active==Protocol.OVERCLOCK&&latest.power)setText(notice,"Overclock active · keep airflow clear and check for condensation.");
         else setText(notice,"");
 
