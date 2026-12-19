@@ -61,14 +61,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='18' versionName='0.4.9-alpha'"
-          cp "$apk" Frost-v0.4.9-alpha.apk
-          sha256sum Frost-v0.4.9-alpha.apk > Frost-v0.4.9-alpha.apk.sha256
-          if gh release view v0.4.9-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='19' versionName='0.4.10-alpha'"
+          cp "$apk" Frost-v0.4.10-alpha.apk
+          sha256sum Frost-v0.4.10-alpha.apk > Frost-v0.4.10-alpha.apk.sha256
+          if gh release view v0.4.10-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.9-alpha Frost-v0.4.9-alpha.apk Frost-v0.4.9-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.9 Alpha" --notes "Session Monitor: active cooling duration, cold-side minimum, hot-side peak, time-weighted reported power and estimated energy. Reset clears stats only. Statistics retained in shared BLE service during overlay, excluding power-off and telemetry gaps. BLE commands and signing unchanged."
+          gh release create v0.4.10-alpha Frost-v0.4.10-alpha.apk Frost-v0.4.10-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.10 Alpha" --notes "Cooling mode tabs now follow ascending voltage: Eco, Standard, Balanced, Overclock, AI Control. Animated selection tracks the correct tab. BLE commands, session monitor and signing unchanged."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
