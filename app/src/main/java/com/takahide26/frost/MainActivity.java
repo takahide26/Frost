@@ -31,7 +31,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         @Override public void onServiceConnected(ComponentName n,IBinder b){service=((FrostService.LocalBinder)b).service();ble=service.controller();service.attach(MainActivity.this);service.autoScan(getPreferences(0).getBoolean("paused",false));}
         @Override public void onServiceDisconnected(ComponentName n){service=null;ble=null;state("Service disconnected",false);}
     };
-    private TextView conn,scan,input,output,watts,amps,power,light,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint,voltageLabel,aiVoltage; private Integer pendingTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
+    private TextView conn,scan,input,output,watts,amps,power,light,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint,voltageLabel,aiVoltage; private Integer pendingTarget,queuedTarget;private long targetUntil;private boolean targetCanceled;private FrameLayout controlSlot;
     private final TextView[] mode=new TextView[5];private LinearLayout devices,targetPanel;
     private SeekBar target;private PresetBar voltage;private boolean linked,dragging,targetDirty,voltageDragging; private SignalChart thermal;  private int renderedPower=-1,renderedLight=-1; private int renderedMode=-99; private boolean renderedEnabled; private int pendingMode; private long pendingUntil; private boolean renderedPending; private long errorUntil; private String errorMessage="";
     private final Handler h=new Handler(Looper.getMainLooper());
@@ -313,10 +313,10 @@ public class MainActivity extends Activity implements BleController.Listener {
         targetPanel=col();targetPanel.setPadding(dp(10),0,dp(10),0);
         target=new SeekBar(this);target.setMax(50);target.setProgress(0);target.setContentDescription("AI cooling target temperature, minus 25 to plus 25 Celsius");target.setProgressTintList(ColorStateList.valueOf(ICE));target.setProgressBackgroundTintList(ColorStateList.valueOf(0xff263d44));target.setThumbTintList(ColorStateList.valueOf(ICE));targetPanel.addView(target,new LinearLayout.LayoutParams(-1,dp(43)));
         LinearLayout marks=row();for(String s:new String[]{"−25°C","0°C","+25°C"}){TextView mark=text(s,11,MUTED);mark.setGravity(s.startsWith("−")?Gravity.START:s.startsWith("+")?Gravity.END:Gravity.CENTER);marks.addView(mark,new LinearLayout.LayoutParams(0,-2,1));}marks.setPadding(dp(9),0,dp(9),0);add(targetPanel,marks);
-        target.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)targetCanceled=false;else if(event.getActionMasked()==MotionEvent.ACTION_CANCEL)targetCanceled=true;return false;});
+        target.setOnTouchListener((v,event)->{int action=event.getActionMasked();if(action==MotionEvent.ACTION_DOWN){targetCanceled=false;v.getParent().requestDisallowInterceptTouchEvent(true);}else if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){targetCanceled=action==MotionEvent.ACTION_CANCEL;v.getParent().requestDisallowInterceptTouchEvent(false);}return false;});
         target.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(SeekBar s){dragging=true;targetDirty=true;}
-            public void onStopTrackingTouch(SeekBar s){dragging=false;if(targetCanceled){targetDirty=false;syncTarget();render();}else applyAiTarget(s.getProgress()-25);}
+            public void onStartTrackingTouch(SeekBar s){dragging=true;targetDirty=true;queuedTarget=null;}
+            public void onStopTrackingTouch(SeekBar s){dragging=false;if(targetCanceled){targetDirty=false;if(pendingTarget!=null){chosenTarget=pendingTarget;target.setProgress(chosenTarget+25);}else syncTarget();render();}else applyAiTarget(s.getProgress()-25);}
             public void onProgressChanged(SeekBar s,int progress,boolean user){if(user){chosenTarget=progress-25;setText(voltageValue,chosenTarget+" °C");if(!dragging)applyAiTarget(chosenTarget);}}
         });
         controlSlot.addView(targetPanel,new FrameLayout.LayoutParams(-1,-1));targetPanel.setVisibility(View.GONE);
@@ -333,8 +333,12 @@ public class MainActivity extends Activity implements BleController.Listener {
     private void syncTarget(){if(latest==null)return;chosenTarget=Math.max(-25,Math.min(25,Math.round(latest.target)));target.setProgress(chosenTarget+25);}
     private void applyAiTarget(int next){
         targetDirty=false;
-        if(!aiReady()){syncTarget();render();return;}
         int safe=Math.max(-25,Math.min(25,next));
+        if(!aiReady()){
+            if(pendingMode==Protocol.AI&&latest!=null&&latest.power&&ble!=null&&ble.usable()&&SystemClock.elapsedRealtime()<pendingUntil){queuedTarget=safe;chosenTarget=safe;target.setProgress(safe+25);render();return;}
+            queuedTarget=null;showError("Target not sent · AI not confirmed");syncTarget();render();return;
+        }
+        queuedTarget=null;
         if(pendingTarget!=null&&pendingTarget==safe){render();return;}
         if(pendingTarget==null&&Math.abs(latest.target-safe)<.5f){syncTarget();render();return;}
         if(ble.command(Protocol.target(safe))){chosenTarget=safe;pendingTarget=safe;targetUntil=SystemClock.elapsedRealtime()+8000;}
@@ -352,20 +356,22 @@ public class MainActivity extends Activity implements BleController.Listener {
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==22&&ble!=null&&ble.permitted())startScan();else if(r==22)conn.setText("Nearby devices permission required");}
     @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==23&&ble!=null&&ble.enabled())startScan();if(r==42&&overlayPermissionPending){overlayPermissionPending=false;if(Settings.canDrawOverlays(this))enableOverlay();}}
-    @Override public void state(String s,boolean connected){linked=connected;conn.setText(s);conn.setTextColor(connected?0xff83dca5:MUTED);scan.setVisibility(connected?View.GONE:View.VISIBLE);scan.setText(s.startsWith("Scanning")?"Stop scan":ble!=null&&ble.hasLink()?"Disconnect":"Scan cooler");if(s.startsWith("Connecting")||s.startsWith("Connected")||s.startsWith("Discovering")||s.startsWith("Negotiating")||s.startsWith("Enabling")){devices.removeAllViews();seen.clear();}if(!connected){thermal.clear();errorUntil=0;pendingTarget=null;targetUntil=0;dragging=false;latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;voltageDragging=false;targetDirty=false;}render();}
+    @Override public void state(String s,boolean connected){linked=connected;conn.setText(s);conn.setTextColor(connected?0xff83dca5:MUTED);scan.setVisibility(connected?View.GONE:View.VISIBLE);scan.setText(s.startsWith("Scanning")?"Stop scan":ble!=null&&ble.hasLink()?"Disconnect":"Scan cooler");if(s.startsWith("Connecting")||s.startsWith("Connected")||s.startsWith("Discovering")||s.startsWith("Negotiating")||s.startsWith("Enabling")){devices.removeAllViews();seen.clear();}if(!connected){thermal.clear();errorUntil=0;pendingTarget=null;queuedTarget=null;targetUntil=0;dragging=false;latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;voltageDragging=false;targetDirty=false;}render();}
     @Override public void found(BluetoothDevice d,int rssi){
         String addr=d.getAddress(),name=d.getName();if(name==null||name.isEmpty())name="BLE cooler";
         TextView tile=seen.get(addr);if(tile==null){tile=button(name);seen.put(addr,tile);gap(devices,7);add(devices,tile);tile.setOnClickListener(v->{devices.removeAllViews();seen.clear();ble.connect(d);});}
         tile.setText(name+"  •  "+rssi+" dBm\n"+addr);
     }
     @Override public void status(Protocol.Status s){boolean initial=latest==null;latest=s;lastUpdate=SystemClock.elapsedRealtime();thermal.record(lastUpdate,s.cold,s.hot);if(pendingMode==s.mode&&s.power){pendingMode=0;pendingUntil=0;}
-        if(pendingTarget!=null&&s.ai&&Math.abs(s.target-pendingTarget)<.5f){pendingTarget=null;targetUntil=0;}if(!s.ai||!s.power){pendingTarget=null;targetUntil=0;}if(!dragging&&pendingTarget==null)syncTarget();
+        if(pendingTarget!=null&&s.ai&&Math.abs(s.target-pendingTarget)<.5f){pendingTarget=null;targetUntil=0;}if(!s.ai||!s.power){pendingTarget=null;targetUntil=0;}if(!s.power)queuedTarget=null;
+        if(queuedTarget!=null&&!dragging&&aiReady()){int next=queuedTarget;queuedTarget=null;applyAiTarget(next);return;}
+        if(!dragging&&pendingTarget==null&&queuedTarget==null)syncTarget();
         render();
     }
     private void choose(int n){
         if(ble==null||latest==null||!latest.power||!ble.usable())return;
         if(n==pendingMode||(pendingMode==0&&n==latest.mode)){render();return;}
-        if(ble.command(Protocol.mode(n))){pendingMode=n;pendingUntil=SystemClock.elapsedRealtime()+8000;targetDirty=false;pendingTarget=null;targetUntil=0;dragging=false;render();}
+        if(ble.command(Protocol.mode(n))){pendingMode=n;pendingUntil=SystemClock.elapsedRealtime()+8000;targetDirty=false;pendingTarget=null;queuedTarget=null;targetUntil=0;dragging=false;errorUntil=0;render();}
         else {pendingMode=0;pendingUntil=0;showError("Command not sent · check connection");render();}
     }
     private void showError(String s){errorMessage=s;errorUntil=SystemClock.elapsedRealtime()+3500;}
@@ -377,25 +383,26 @@ public class MainActivity extends Activity implements BleController.Listener {
         setText(power,!valid?"—":latest.power?"ON":"OFF");setText(light,!valid?"—":latest.light?"ON":"OFF");int powerState=!valid?0:latest.power?2:1;int lightState=!valid?0:latest.light?2:1;if(renderedPower!=powerState){renderedPower=powerState;power.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(PANEL,0,12),null));power.setContentDescription("Cooler power "+power.getText());}if(renderedLight!=lightState){renderedLight=lightState;light.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(PANEL,0,12),null));light.setContentDescription("Lighting "+light.getText());}
         int active=valid?latest.mode:0;
         boolean expired=pendingMode!=0&&SystemClock.elapsedRealtime()>=pendingUntil;
-        if(expired)showError("Profile not confirmed · device status restored");if(expired||!valid||!latest.power){pendingMode=0;pendingUntil=0;}
+        if(expired)showError(queuedTarget!=null?"AI not confirmed · target not sent":"Profile not confirmed · device status restored");if(expired||!valid||!latest.power){pendingMode=0;pendingUntil=0;queuedTarget=null;}
         int shown=pendingMode!=0?pendingMode:active;
         
         boolean enabled=valid&&latest.power;if(renderedMode!=shown||renderedEnabled!=enabled||renderedPending!=(pendingMode!=0)){renderedMode=shown;renderedEnabled=enabled;renderedPending=pendingMode!=0;for(int i=0;i<5;i++){boolean selected=enabled&&shown==i+1;mode[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(selected?(renderedPending?0xff10282d:0xff0c343a):0xff05090b,selected?ICE:0,20),null));mode[i].setTextColor(selected?(renderedPending?ICE:WHITE):MUTED);mode[i].setTypeface(Typeface.DEFAULT,Typeface.NORMAL);mode[i].setContentDescription(MODES[i]+(selected?(renderedPending?", awaiting device":", active"):""));mode[i].setEnabled(enabled);mode[i].setAlpha(enabled?1f:.48f);}}
         power.setVisibility(View.VISIBLE);scan.setVisibility(valid?View.GONE:View.VISIBLE);power.setEnabled(valid);light.setEnabled(valid);power.setTextColor(powerState==2?ICE:WHITE);light.setTextColor(lightState==2?ICE:WHITE);power.setAlpha(valid?1f:.5f);light.setAlpha(valid?1f:.5f);
         boolean aiShown=valid&&latest.power&&shown==Protocol.AI;
         boolean aiActive=aiShown&&aiReady();
+        if(!aiShown)queuedTarget=null;
         boolean preset=valid&&latest.power&&shown>=1&&shown<=4;
         if(pendingTarget!=null&&(!aiShown||SystemClock.elapsedRealtime()>=targetUntil)){
             if(aiShown)showError("Target not confirmed · restoring device value");
             pendingTarget=null;targetUntil=0;if(!dragging)syncTarget();
         }
         voltage.setVisibility(aiShown?View.GONE:View.VISIBLE);targetPanel.setVisibility(aiShown?View.VISIBLE:View.GONE);
-        voltage.setEnabled(preset);voltage.setAlpha(preset?1f:.45f);target.setEnabled(aiActive);target.setAlpha(aiActive?1f:.45f);
+        voltage.setEnabled(preset);voltage.setAlpha(preset?1f:.45f);target.setEnabled(aiShown);target.setAlpha(aiShown?1f:.45f);
         setText(voltageLabel,aiShown?"AI target":"Voltage");
         if(aiShown){
-            if(!dragging&&pendingTarget==null)syncTarget();
-            setText(voltageValue,chosenTarget+" °C");voltageValue.setTextColor(pendingTarget!=null?ICE:WHITE);
-            setText(aiVoltage,valid?"Setpoint\n"+fmt(latest.voltageSet,"V"):"Setpoint\n— V");
+            if(!dragging&&pendingTarget==null&&queuedTarget==null)syncTarget();
+            setText(voltageValue,chosenTarget+" °C");voltageValue.setTextColor(pendingTarget!=null||queuedTarget!=null?ICE:WHITE);
+            setText(aiVoltage,valid?"Voltage setpoint\n"+fmt(latest.voltageSet,"V"):"Voltage setpoint\n— V");aiVoltage.setContentDescription("Reported voltage setpoint, read only: "+aiVoltage.getText());
             voltageValue.setContentDescription("AI target temperature "+voltageValue.getText());
         }else{
             voltageValue.setTextColor(WHITE);setText(aiVoltage,"");
@@ -405,7 +412,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         }
         if(SystemClock.elapsedRealtime()<errorUntil)setText(notice,errorMessage);
         else if(!valid)setText(notice,"Connect a compatible cooler to enable controls.");
-        else if(aiShown)setText(notice,aiActive?"Voltage controlled by AI firmware.":"AI target available when mode is confirmed.");
+        else if(aiShown)setText(notice,queuedTarget!=null?"Target queued · awaiting AI confirmation":pendingTarget!=null?"Applying target · awaiting device":aiActive?"Adjust target · AI manages voltage":"Adjust target · sends after AI confirms");
         else if(active==Protocol.OVERCLOCK&&latest.power)setText(notice,"Overclock active · keep airflow clear and check for condensation.");
         else setText(notice,"");
 
