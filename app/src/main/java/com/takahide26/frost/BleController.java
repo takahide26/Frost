@@ -25,7 +25,7 @@ final class BleController {
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic tx,rx;
     private boolean scanning,ready,busy,closed,manual=true,inFlightControl; private int quickPolls;
-    private int mtu=23,retries; private String stage="Idle"; private boolean opening; private boolean discovering; private boolean retryScheduled;
+    private int mtu=23,retries; private String stage="Idle"; private boolean opening; private boolean discovering; private boolean retryScheduled,subscribing;
     private long lastStatus;
     private BluetoothDevice lastDevice;
     private final Protocol.Decoder decoder=new Protocol.Decoder();
@@ -86,7 +86,6 @@ final class BleController {
     }
     private final Runnable connectTimeout=()->{if(gatt!=null&&!ready)drop(stage.replace("…","")+" timed out",true);};
     private final Runnable mtuFallback=()->{if(gatt!=null&&tx!=null&&!ready&&!subscribing){if(mtu>=65)subscribe(gatt);else drop("MTU negotiation timed out",true);}};
-    private boolean subscribing;
     private final BluetoothGattCallback callback=new BluetoothGattCallback(){
         @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){h.post(()->{
             if(g!=gatt)return;
