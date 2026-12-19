@@ -10,6 +10,10 @@ import android.view.animation.DecelerateInterpolator;
 import android.app.Activity;
 import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -22,7 +26,11 @@ import java.util.*;
 
 public class MainActivity extends Activity implements BleController.Listener {
     private static final int BG=0xff10131b,PANEL=0xff151a24,LINE=0xff333d50,WHITE=0xfff4f6ff,MUTED=0xffa3acc2,ICE=0xff557cff,HEAT=0xffe58b91;
-    private BleController ble;private Protocol.Status latest;
+    private BleController ble;private Protocol.Status latest;private FrostService service;private boolean bound,overlayPermissionPending;
+    private final ServiceConnection serviceConnection=new ServiceConnection(){
+        @Override public void onServiceConnected(ComponentName n,IBinder b){service=((FrostService.LocalBinder)b).service();ble=service.controller();service.attach(MainActivity.this);service.autoScan(getPreferences(0).getBoolean("paused",false));}
+        @Override public void onServiceDisconnected(ComponentName n){service=null;ble=null;state("Service disconnected",false);}
+    };
     private TextView conn,scan,cold,hot,input,output,watts,amps,power,light,modeStatus,targetValue,notice,applyTarget,voltageValue,voltageHint;
     private final TextView[] mode=new TextView[5];private LinearLayout devices,targetPanel;
     private SeekBar target,voltage;private boolean linked,dragging,targetDirty,voltageDragging; private ThermalRail thermal; private TextView lightingLabel; private int renderedPower=-1,renderedLight=-1; private int renderedMode=-99; private boolean renderedEnabled; private int pendingMode; private long pendingUntil;
@@ -32,9 +40,8 @@ public class MainActivity extends Activity implements BleController.Listener {
     private static final String[] MODES={"Eco","Standard","Balanced","Overclock","AI Control"};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);requestHighRefresh();
-        build();ble=new BleController(this,this);
+        build();bound=bindService(new Intent(this,FrostService.class),serviceConnection,Context.BIND_AUTO_CREATE);
         h.post(tick);
-        if(ble.permitted()&&ble.enabled()&&!getPreferences(0).getBoolean("paused",false))ble.scan();
     }
 
     // Request a high-refresh mode at the current resolution; Android retains final control.
@@ -110,9 +117,23 @@ public class MainActivity extends Activity implements BleController.Listener {
         TextView number=text(start,21,WHITE);number.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));number.setMaxLines(1);add(values,number);cell.addView(values,new LinearLayout.LayoutParams(0,-2,1));weight(parent,cell);return number;
     }
     private void settings(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.2.1-alpha").setEnabled(false);
-        menu.setOnMenuItemClickListener(item->{String t=item.getTitle().toString();if(t.startsWith("Scan"))scan.performClick();else if(t.startsWith("Release"))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases")));return true;});menu.show();
+        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add(service!=null&&service.overlayActive()?"Stop game overlay":"Enable game overlay");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.3.0-alpha").setEnabled(false);
+        menu.setOnMenuItemClickListener(item->{String t=item.getTitle().toString();if(t.startsWith("Scan"))scan.performClick();else if(t.startsWith("Enable game"))enableOverlay();else if(t.startsWith("Stop game")&&service!=null)service.disableOverlay();else if(t.startsWith("Release"))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases")));return true;});menu.show();
     }
+    private void enableOverlay(){
+        if(ble==null||service==null){Toast.makeText(this,"Frost is starting",Toast.LENGTH_SHORT).show();return;}
+        if(!ble.permitted()){Toast.makeText(this,"Grant nearby devices permission and connect first",Toast.LENGTH_LONG).show();startScan();return;}
+        if(!Settings.canDrawOverlays(this)){
+            overlayPermissionPending=true;
+            try{startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),42);}
+            catch(RuntimeException e){overlayPermissionPending=false;Toast.makeText(this,"Enable display over other apps in system settings",Toast.LENGTH_LONG).show();}
+            return;
+        }
+        overlayPermissionPending=false;
+        try{startForegroundService(new Intent(this,FrostService.class).setAction(FrostService.SHOW));}
+        catch(RuntimeException e){Toast.makeText(this,"Unable to start game overlay",Toast.LENGTH_LONG).show();}
+    }
+    @Override protected void onResume(){super.onResume();if(overlayPermissionPending&&Settings.canDrawOverlays(this)){overlayPermissionPending=false;enableOverlay();}}
     private void pulse(View v){v.animate().cancel();v.setScaleX(.96f);v.setScaleY(.96f);v.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();}
 
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -135,7 +156,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         LinearLayout connection=panel();LinearLayout deviceRow=row();TextView bt=text("",14,ICE);icon(bt,"Bluetooth",ICE,false);deviceRow.addView(bt);
         LinearLayout deviceTitle=col();TextView name=text("X8 Pro",21,WHITE);name.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(deviceTitle,name);conn=text("Disconnected",12,MUTED);add(deviceTitle,conn);deviceRow.addView(deviceTitle,new LinearLayout.LayoutParams(0,-2,1));
         power=button("—");power.setContentDescription("Cooler power");deviceRow.addView(power,new LinearLayout.LayoutParams(dp(79),dp(48)));power.setOnClickListener(v->{if(latest!=null){pulse(v);send(Protocol.power(!latest.power));}});add(connection,deviceRow);
-        scan=button("Scan cooler");add(connection,scan);scan.setOnClickListener(v->{if(ble.hasLink()){getPreferences(0).edit().putBoolean("paused",true).apply();ble.disconnect();}else startScan();});
+        scan=button("Scan cooler");add(connection,scan);scan.setOnClickListener(v->{if(ble==null)return;if(ble.hasLink()){getPreferences(0).edit().putBoolean("paused",true).apply();ble.disconnect();}else startScan();});
         devices=col();add(connection,devices);add(main,connection);gap(main,20);
         LinearLayout temp=row();LinearLayout c=col();TextView cl=text("COLD SIDE",11,MUTED);cl.setLetterSpacing(.18f);add(c,cl);gap(c,8);cold=text("— °C",43,WHITE);cold.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD_ITALIC));cold.setMaxLines(1);cold.setAutoSizeTextTypeUniformWithConfiguration(23,43,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(c,cold);temp.addView(c,new LinearLayout.LayoutParams(0,-2,1.6f));
         LinearLayout hotBox=col();TextView hl=text("HOT SIDE",11,MUTED);hl.setLetterSpacing(.14f);add(hotBox,hl);gap(hotBox,8);hot=text("— °C",28,0xffc4cde4);hot.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD_ITALIC));hot.setMaxLines(1);hot.setAutoSizeTextTypeUniformWithConfiguration(17,28,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(hotBox,hot);temp.addView(hotBox,new LinearLayout.LayoutParams(0,-2,1));add(main,temp);gap(main,9);
@@ -168,6 +189,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         render();
     }
     private void startScan(){
+        if(ble==null)return;
         if(!ble.permitted()){
             String[] p=Build.VERSION.SDK_INT>=31?new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT}:new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
             requestPermissions(p,22);return;
@@ -175,8 +197,8 @@ public class MainActivity extends Activity implements BleController.Listener {
         if(!ble.enabled()){try{startActivityForResult(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE),23);}catch(RuntimeException e){conn.setText("Enable Bluetooth in settings");}return;}
         getPreferences(0).edit().putBoolean("paused",false).apply();devices.removeAllViews();seen.clear();ble.scan();
     }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==22&&ble.permitted())startScan();else if(r==22)conn.setText("Nearby devices permission required");}
-    @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==23&&ble.enabled())startScan();}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==22&&ble!=null&&ble.permitted())startScan();else if(r==22)conn.setText("Nearby devices permission required");}
+    @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==23&&ble!=null&&ble.enabled())startScan();if(r==42&&overlayPermissionPending){overlayPermissionPending=false;if(Settings.canDrawOverlays(this))enableOverlay();}}
     @Override public void state(String s,boolean connected){linked=connected;conn.setText(s);conn.setTextColor(connected?0xff83dca5:MUTED);scan.setVisibility(connected?View.GONE:View.VISIBLE);scan.setText(s.startsWith("Scanning")?"Stop scan":ble!=null&&ble.hasLink()?"Disconnect":"Scan cooler");if(s.startsWith("Connecting")||s.startsWith("Connected")||s.startsWith("Discovering")||s.startsWith("Negotiating")||s.startsWith("Enabling")){devices.removeAllViews();seen.clear();}if(!connected){latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;voltageDragging=false;targetDirty=false;}render();}
     @Override public void found(BluetoothDevice d,int rssi){
         String addr=d.getAddress(),name=d.getName();if(name==null||name.isEmpty())name="BLE cooler";
@@ -188,11 +210,11 @@ public class MainActivity extends Activity implements BleController.Listener {
         render();
     }
     private void choose(int n){
-        if(latest==null||!latest.power||!ble.usable())return;
+        if(ble==null||latest==null||!latest.power||!ble.usable())return;
         if(ble.command(Protocol.mode(n))){pendingMode=n;pendingUntil=SystemClock.elapsedRealtime()+8000;targetDirty=false;render();}
         else {pendingMode=0;pendingUntil=0;render();notice.setText("Command not sent · check connection");}
     }
-    private void send(byte[] data){if(ble.command(data)){notice.setText("Command sent · waiting for sensor confirmation");}else notice.setText("No fresh telemetry · command not sent");}
+    private void send(byte[] data){if(ble!=null&&ble.command(data)){notice.setText("Command sent · waiting for sensor confirmation");}else notice.setText("No fresh telemetry · command not sent");}
     private String fmt(float n,String unit){return String.format(Locale.US,"%.1f %s",n,unit);}
     private void render(){
         boolean valid=latest!=null&&lastUpdate>0&&SystemClock.elapsedRealtime()-lastUpdate<9000;
@@ -219,5 +241,5 @@ public class MainActivity extends Activity implements BleController.Listener {
         else notice.setText("Controls follow the cooler's firmware limits.");
     }
     private final Runnable tick=new Runnable(){public void run(){if(!isFinishing()){render();h.postDelayed(this,1000);}}};
-    @Override protected void onDestroy(){h.removeCallbacksAndMessages(null);if(ble!=null)ble.close();super.onDestroy();}
+    @Override protected void onDestroy(){h.removeCallbacksAndMessages(null);if(service!=null)service.detach(this);if(bound){unbindService(serviceConnection);bound=false;}ble=null;service=null;super.onDestroy();}
 }
