@@ -150,7 +150,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         parent.addView(cell,new LinearLayout.LayoutParams(0,-2,1));return number;
     }
     private void settings(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add(service!=null&&service.overlayActive()?"Stop game overlay":"Enable game overlay");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.3.1-alpha").setEnabled(false);
+        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add(service!=null&&service.overlayActive()?"Stop game overlay":"Enable game overlay");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.3.2-alpha").setEnabled(false);
         menu.setOnMenuItemClickListener(item->{String t=item.getTitle().toString();if(t.startsWith("Scan"))scan.performClick();else if(t.startsWith("Enable game"))enableOverlay();else if(t.startsWith("Stop game")&&service!=null)service.disableOverlay();else if(t.startsWith("Release"))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases")));return true;});menu.show();
     }
     private void enableOverlay(){
@@ -189,7 +189,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         LinearLayout connection=panel();LinearLayout deviceRow=row();TextView bt=text("",14,ICE);icon(bt,"Bluetooth",ICE,false);deviceRow.addView(bt);
         LinearLayout deviceTitle=col();TextView name=text("X8 Pro",21,WHITE);name.setTypeface(Typeface.DEFAULT,Typeface.BOLD);add(deviceTitle,name);conn=text("Disconnected",12,MUTED);add(deviceTitle,conn);deviceRow.addView(deviceTitle,new LinearLayout.LayoutParams(0,-2,1));
         power=button("—");power.setContentDescription("Cooler power");deviceRow.addView(power,new LinearLayout.LayoutParams(dp(79),dp(48)));power.setOnClickListener(v->{if(latest!=null){pulse(v);send(Protocol.power(!latest.power));}});add(connection,deviceRow);
-        scan=button("Scan cooler");add(connection,scan);scan.setOnClickListener(v->{if(ble==null)return;if(ble.hasLink()){getPreferences(0).edit().putBoolean("paused",true).apply();ble.disconnect();}else startScan();});
+        scan=button("Scan cooler");LinearLayout.LayoutParams scanLayout=new LinearLayout.LayoutParams(-1,-2);scanLayout.topMargin=dp(8);connection.addView(scan,scanLayout);scan.setOnClickListener(v->{if(ble==null)return;if(ble.hasLink()){getPreferences(0).edit().putBoolean("paused",true).apply();ble.disconnect();}else startScan();});
         devices=col();add(connection,devices);add(main,connection);gap(main,20);
         LinearLayout temp=row();LinearLayout c=col();TextView cl=text("COLD SIDE",11,MUTED);cl.setLetterSpacing(.18f);add(c,cl);gap(c,8);cold=text("— °C",34,WHITE);cold.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD_ITALIC));cold.setMaxLines(1);cold.setAutoSizeTextTypeUniformWithConfiguration(20,34,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(c,cold);temp.addView(c,new LinearLayout.LayoutParams(0,-2,1.15f));
         LinearLayout hotBox=col();TextView hl=text("HOT SIDE",11,MUTED);hl.setLetterSpacing(.14f);add(hotBox,hl);gap(hotBox,8);hot=text("— °C",34,WHITE);hot.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD_ITALIC));hot.setMaxLines(1);hot.setAutoSizeTextTypeUniformWithConfiguration(20,34,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(hotBox,hot);temp.addView(hotBox,new LinearLayout.LayoutParams(0,-2,1));add(main,temp);gap(main,9);
@@ -258,7 +258,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         int shown=pendingMode!=0?pendingMode:active;
         modeStatus.setText(!valid?"—":!latest.power?"Off":pendingMode!=0?"Switching…":active>0?MODES[active-1]:"Unknown");
         boolean enabled=valid&&latest.power;if(renderedMode!=shown||renderedEnabled!=enabled){renderedMode=shown;renderedEnabled=enabled;for(int i=0;i<5;i++){boolean selected=enabled&&shown==i+1;mode[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),shape(selected?0xff17366c:PANEL,selected?ICE:LINE,10),null));mode[i].setTextColor(selected?WHITE:MUTED);icon(mode[i],MODES[i],selected?0xffabc5ff:MUTED,true);mode[i].setEnabled(enabled);mode[i].setAlpha(enabled?1f:.48f);}}
-        power.setEnabled(valid);light.setEnabled(valid);power.setAlpha(valid?1f:.5f);light.setAlpha(valid?1f:.5f);
+        power.setVisibility(valid?View.VISIBLE:View.GONE);scan.setVisibility(valid?View.GONE:View.VISIBLE);power.setEnabled(valid);light.setEnabled(valid);power.setAlpha(valid?1f:.5f);light.setAlpha(valid?1f:.5f);
         boolean preset=valid&&latest.power&&shown>=1&&shown<=4;
         voltage.setEnabled(preset);voltage.setAlpha(preset?1f:.45f);
         if(!voltageDragging){
