@@ -37,6 +37,8 @@ jobs:
           java -cp /tmp/frost-test ProtocolTest
           javac -d /tmp/frost-test app/src/main/java/com/takahide26/frost/OverlayPending.java tests/OverlayPendingTest.java
           java -cp /tmp/frost-test com.takahide26.frost.OverlayPendingTest
+          javac -d /tmp/frost-test app/src/main/java/com/takahide26/frost/SessionStats.java tests/SessionStatsTest.java
+          java -cp /tmp/frost-test com.takahide26.frost.SessionStatsTest
       - name: Restore persistent signing key
         env:
           KEY_B64: ${{ secrets.FROST_KEYSTORE_BASE64 }}
@@ -59,14 +61,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='17' versionName='0.4.8-alpha'"
-          cp "$apk" Frost-v0.4.8-alpha.apk
-          sha256sum Frost-v0.4.8-alpha.apk > Frost-v0.4.8-alpha.apk.sha256
-          if gh release view v0.4.8-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='18' versionName='0.4.9-alpha'"
+          cp "$apk" Frost-v0.4.9-alpha.apk
+          sha256sum Frost-v0.4.9-alpha.apk > Frost-v0.4.9-alpha.apk.sha256
+          if gh release view v0.4.9-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.8-alpha Frost-v0.4.8-alpha.apk Frost-v0.4.8-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.8 Alpha" --notes "Compact cooling panel: remove duplicate voltage and AI target value cards, show the exact selected value centered under the ruler, omit idle status space, and avoid clipped tick labels. BLE commands, mode confirmation and signing unchanged."
+          gh release create v0.4.9-alpha Frost-v0.4.9-alpha.apk Frost-v0.4.9-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.9 Alpha" --notes "Session Monitor: active cooling duration, cold-side minimum, hot-side peak, time-weighted reported power and estimated energy. Reset clears stats only. Statistics retained in shared BLE service during overlay, excluding power-off and telemetry gaps. BLE commands and signing unchanged."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
