@@ -149,9 +149,26 @@ public class MainActivity extends Activity implements BleController.Listener {
         LinearLayout.LayoutParams n=new LinearLayout.LayoutParams(0,dp(34),1);n.leftMargin=dp(4);cell.addView(number,n);
         parent.addView(cell,new LinearLayout.LayoutParams(0,-2,1));return number;
     }
+    private void menuItem(LinearLayout menu,PopupWindow popup,String glyph,String title,String subtitle,Runnable action){
+        LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(11),dp(11),dp(10),dp(11));item.setMinimumHeight(dp(58));
+        item.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28557cff),shape(0xff11151d,0,12),null));
+        TextView mark=text("",15,ICE);icon(mark,glyph,0xff92aaff,false);item.addView(mark,new LinearLayout.LayoutParams(dp(37),dp(32)));
+        LinearLayout labels=col();TextView name=text(title,15,WHITE);name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));add(labels,name);
+        if(!subtitle.isEmpty()){gap(labels,4);add(labels,text(subtitle,11,MUTED));}
+        item.addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=text("›",22,MUTED);item.addView(arrow);
+        item.setOnClickListener(v->{popup.dismiss();action.run();});add(menu,item);gap(menu,4);
+    }
     private void settings(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add(service!=null&&service.overlayActive()?"Stop game overlay":"Enable game overlay");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.3.2-alpha").setEnabled(false);
-        menu.setOnMenuItemClickListener(item->{String t=item.getTitle().toString();if(t.startsWith("Scan"))scan.performClick();else if(t.startsWith("Enable game"))enableOverlay();else if(t.startsWith("Stop game")&&service!=null)service.disableOverlay();else if(t.startsWith("Release"))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases")));return true;});menu.show();
+        LinearLayout menu=col();menu.setPadding(dp(9),dp(9),dp(9),dp(8));
+        PopupWindow popup=new PopupWindow(menu,Math.min(dp(280),getResources().getDisplayMetrics().widthPixels-dp(24)),-2,true);
+        popup.setBackgroundDrawable(shape(0xff0b0e13,0xff353e50,20));popup.setElevation(dp(12));popup.setOutsideTouchable(true);popup.setClippingEnabled(true);
+        TextView title=text("Settings",17,WHITE);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setPadding(dp(11),dp(7),dp(11),dp(9));add(menu,title);
+        boolean hasLink=ble!=null&&ble.hasLink();boolean active=service!=null&&service.overlayActive();
+        menuItem(menu,popup,"Bluetooth","Device",hasLink?"Disconnect":"Scan for cooler",()->scan.performClick());
+        menuItem(menu,popup,"Settings","Game overlay",active?"Enabled · tap to stop":"Disabled · tap to enable",()->{if(service!=null&&service.overlayActive())service.disableOverlay();else enableOverlay();});
+        menuItem(menu,popup,"Input","Release downloads","GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases"))));
+        TextView version=text("FROST  ·  0.3.3-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
+        popup.showAsDropDown(anchor,0,dp(6),Gravity.END);
     }
     private void enableOverlay(){
         if(ble==null||service==null){Toast.makeText(this,"Frost is starting",Toast.LENGTH_SHORT).show();return;}
