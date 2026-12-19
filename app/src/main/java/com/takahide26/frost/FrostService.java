@@ -28,6 +28,8 @@ public final class FrostService extends Service implements BleController.Listene
     private BleController ble;
     private BleController.Listener screen;
     private Protocol.Status latest;
+    private final SessionStats sessionStats=new SessionStats();
+    private String sessionDevice="";
     private String state="Disconnected";
     private boolean connected,overlay,expanded,autoStarted;
     private long lastUpdate;
@@ -45,6 +47,8 @@ public final class FrostService extends Service implements BleController.Listene
     @Override public void onCreate(){super.onCreate();ble=new BleController(this,this);}
     @Override public IBinder onBind(Intent intent){return binder;}
     BleController controller(){return ble;}
+    SessionStats sessionStats(){return sessionStats;}
+    void resetSession(){sessionStats.reset();}
     boolean overlayActive(){return overlay;}
     void attach(BleController.Listener listener){
         screen=listener;listener.state(state,connected);
@@ -59,7 +63,7 @@ public final class FrostService extends Service implements BleController.Listene
     private boolean fresh(){return latest!=null&&ble.usable()&&SystemClock.elapsedRealtime()-lastUpdate<9000;}
     @Override public void state(String value,boolean link){
         state=value;connected=link;
-        if(!link){latest=null;lastUpdate=0;pending.clear();bubbleEpoch=-1L;handler.removeCallbacks(bubbleFlip);}
+        if(!link){sessionStats.pause();latest=null;lastUpdate=0;pending.clear();bubbleEpoch=-1L;handler.removeCallbacks(bubbleFlip);}
         if(value.startsWith("Scanning")||value.startsWith("Connecting")||link)found.clear();
         if(screen!=null)screen.state(value,link);
         refresh();
@@ -69,6 +73,8 @@ public final class FrostService extends Service implements BleController.Listene
     }
     @Override public void status(Protocol.Status value){
         latest=value;lastUpdate=SystemClock.elapsedRealtime();
+        String address=ble.address();if(!address.isEmpty()&&!address.equals(sessionDevice)){if(!sessionDevice.isEmpty())sessionStats.reset();sessionDevice=address;}
+        sessionStats.record(lastUpdate,value.power,value.cold,value.hot,value.watts);
         pending.observe(value.power,value.light,value.mode,lastUpdate);
         if(screen!=null)screen.status(value);refresh();
     }
