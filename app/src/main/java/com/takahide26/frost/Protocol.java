@@ -51,9 +51,10 @@ public final class Protocol {
         private Status(byte[] b){
             ByteBuffer v=ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
             cold=v.getFloat(7);hot=v.getFloat(11);input=v.getFloat(15);output=v.getFloat(19);
-            watts=v.getFloat(24);amps=v.getFloat(28);light=b[32]!=0;ai=b[36]!=0;target=v.getFloat(39);
+            watts=v.getFloat(24);amps=v.getFloat(28);light=b[32]!=0;ai=b[38]==1;target=v.getFloat(39);
             voltageSet=v.getFloat(43);power=b[48]!=0;
-            rawMode=b[23]&255;rawAi=b[36]&255;int raw=rawMode;
+            // Official capture: byte 38 toggles on AI entry and stays set through target changes.
+            rawMode=b[23]&255;rawAi=b[38]&255;int raw=rawMode;
             mode=ai?AI:raw==3&&voltageSet>=13.5f&&output>=13f?OVERCLOCK:raw>=1&&raw<=3?raw:0;
         }
         public static Status parse(byte[] b){
