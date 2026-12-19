@@ -110,7 +110,7 @@ public class MainActivity extends Activity implements BleController.Listener {
         TextView number=text(start,21,WHITE);number.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));number.setMaxLines(1);add(values,number);cell.addView(values,new LinearLayout.LayoutParams(0,-2,1));weight(parent,cell);return number;
     }
     private void settings(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.2.0-alpha").setEnabled(false);
+        PopupMenu menu=new PopupMenu(this,anchor);menu.getMenu().add("Scan / disconnect");menu.getMenu().add("Release downloads");menu.getMenu().add("Frost 0.2.1-alpha").setEnabled(false);
         menu.setOnMenuItemClickListener(item->{String t=item.getTitle().toString();if(t.startsWith("Scan"))scan.performClick();else if(t.startsWith("Release"))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases")));return true;});menu.show();
     }
     private void pulse(View v){v.animate().cancel();v.setScaleX(.96f);v.setScaleY(.96f);v.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();}
@@ -177,7 +177,7 @@ public class MainActivity extends Activity implements BleController.Listener {
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==22&&ble.permitted())startScan();else if(r==22)conn.setText("Nearby devices permission required");}
     @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==23&&ble.enabled())startScan();}
-    @Override public void state(String s,boolean connected){linked=connected;conn.setText(s);conn.setTextColor(connected?0xff83dca5:MUTED);scan.setVisibility(connected?View.GONE:View.VISIBLE);scan.setText(s.startsWith("Scanning")?"Stop scan":s.startsWith("Connecting")||s.startsWith("Discovering")||connected?"Disconnect":"Scan cooler");if(!connected){latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;voltageDragging=false;targetDirty=false;}render();}
+    @Override public void state(String s,boolean connected){linked=connected;conn.setText(s);conn.setTextColor(connected?0xff83dca5:MUTED);scan.setVisibility(connected?View.GONE:View.VISIBLE);scan.setText(s.startsWith("Scanning")?"Stop scan":ble!=null&&ble.hasLink()?"Disconnect":"Scan cooler");if(s.startsWith("Connecting")||s.startsWith("Connected")||s.startsWith("Discovering")||s.startsWith("Negotiating")||s.startsWith("Enabling")){devices.removeAllViews();seen.clear();}if(!connected){latest=null;lastUpdate=0;pendingMode=0;pendingUntil=0;voltageDragging=false;targetDirty=false;}render();}
     @Override public void found(BluetoothDevice d,int rssi){
         String addr=d.getAddress(),name=d.getName();if(name==null||name.isEmpty())name="BLE cooler";
         TextView tile=seen.get(addr);if(tile==null){tile=button(name);seen.put(addr,tile);gap(devices,7);add(devices,tile);tile.setOnClickListener(v->{devices.removeAllViews();seen.clear();ble.connect(d);});}
