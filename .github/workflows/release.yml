@@ -61,14 +61,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='20' versionName='0.4.11-alpha'"
-          cp "$apk" Frost-v0.4.11-alpha.apk
-          sha256sum Frost-v0.4.11-alpha.apk > Frost-v0.4.11-alpha.apk.sha256
-          if gh release view v0.4.11-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='21' versionName='0.4.12-alpha'"
+          cp "$apk" Frost-v0.4.12-alpha.apk
+          sha256sum Frost-v0.4.12-alpha.apk > Frost-v0.4.12-alpha.apk.sha256
+          if gh release view v0.4.12-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.11-alpha Frost-v0.4.11-alpha.apk Frost-v0.4.11-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.11 Alpha" --notes "Compact, always-visible Connect / Disconnect button in device header, with scanning state and full-width device results retained. Removed redundant connection card. BLE command behavior, telemetry and signing unchanged."
+          gh release create v0.4.12-alpha Frost-v0.4.12-alpha.apk Frost-v0.4.12-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.12 Alpha" --notes "Game overlay redesigned as an AMOLED mini bar with live cold temperature, hot temperature and power displayed simultaneously. Tap to expand to compact cooling controls; drag to reposition. Existing BLE command handling, pending confirmations, session statistics and signing preserved."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
