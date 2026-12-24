@@ -36,7 +36,7 @@ public final class FrostService extends Service implements BleController.Listene
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
     private View floating;
-    private TextView power, lights, message;private MiniBar bar;
+    private ToggleIcon power, lights;private TextView message;private MiniBar bar;
     private final TextView[] modes=new TextView[5];
     private final String[] names={"Eco","Std","Bal","OC","AI"};
     private final String[] fullNames={"Eco","Standard","Balanced","Overclock","AI Control"};
@@ -120,7 +120,7 @@ public final class FrostService extends Service implements BleController.Listene
         if(lp!=null){posX=lp.x;posY=lp.y;}
         removeFloating();expanded=panel;
         wm=getSystemService(WindowManager.class);
-        int width=Math.min(dp(panel?298:214),Math.max(dp(100),displayWidth()-dp(8)));
+        int width=Math.min(dp(panel?320:214),Math.max(dp(100),displayWidth()-dp(8)));
         lp=new WindowManager.LayoutParams(width,-2,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -129,17 +129,19 @@ public final class FrostService extends Service implements BleController.Listene
         if(!panel){
             bar=new MiniBar();floating=bar;drag(bar,()->show(true));
         }else{
-            LinearLayout panelView=new LinearLayout(this);panelView.setOrientation(LinearLayout.VERTICAL);panelView.setPadding(dp(7),dp(5),dp(7),dp(5));panelView.setBackground(shape(0xff000000,LINE,16));
-            LinearLayout top=row();bar=new MiniBar();top.addView(bar,new LinearLayout.LayoutParams(0,dp(40),1));drag(bar,()->show(false));
-            TextView close=text("×",21,MUTED);close.setContentDescription("Stop overlay");top.addView(close,new LinearLayout.LayoutParams(dp(40),dp(42)));close.setOnClickListener(v->disableOverlay());add(panelView,top);
-            LinearLayout toggles=row();power=button("Power");lights=button("Lighting");weight(toggles,power);weight(toggles,lights);add(panelView,toggles);
+            LinearLayout panelView=new LinearLayout(this);panelView.setOrientation(LinearLayout.VERTICAL);panelView.setPadding(dp(5),dp(3),dp(5),dp(4));panelView.setBackground(shape(0xff000000,LINE,23));
+            LinearLayout top=row();bar=new MiniBar(true);top.addView(bar,new LinearLayout.LayoutParams(0,dp(38),1));drag(bar,()->show(false));
+            TextView collapse=text("−",20,MUTED);collapse.setContentDescription("Minimize overlay");top.addView(collapse,new LinearLayout.LayoutParams(dp(32),dp(40)));collapse.setOnClickListener(v->show(false));
+            TextView close=text("×",20,MUTED);close.setContentDescription("Stop overlay");top.addView(close,new LinearLayout.LayoutParams(dp(32),dp(40)));close.setOnClickListener(v->disableOverlay());add(panelView,top);
+            LinearLayout controls=row();power=new ToggleIcon(false);lights=new ToggleIcon(true);controls.addView(power,new LinearLayout.LayoutParams(dp(40),dp(42)));controls.addView(lights,new LinearLayout.LayoutParams(dp(40),dp(42)));
             power.setOnClickListener(v->{if(fresh())send(Protocol.power(!latest.power),OverlayPending.POWER,latest.power?0:1);});
             lights.setOnClickListener(v->{if(fresh())send(Protocol.lighting(!latest.light),OverlayPending.LIGHT,latest.light?0:1);});
-            LinearLayout profiles=row();for(int i=0;i<5;i++){final int n=i+1;modes[i]=button(names[i]);modes[i].setTextSize(12);modes[i].setContentDescription(fullNames[i]);weight(profiles,modes[i]);modes[i].setOnClickListener(v->{if(fresh()&&latest.power)send(Protocol.mode(n),OverlayPending.MODE,n);});}add(panelView,profiles);
-            message=text("",11,MUTED);message.setMinHeight(dp(26));message.setMaxLines(2);add(panelView,message);
+            LinearLayout profiles=row();profiles.setPadding(dp(2),dp(2),dp(2),dp(2));profiles.setBackground(shape(0xff080d10,LINE,18));controls.addView(profiles,new LinearLayout.LayoutParams(0,dp(38),1));
+            for(int i=0;i<5;i++){final int n=i+1;modes[i]=text(names[i],11,MUTED);modes[i].setSingleLine();modes[i].setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);modes[i].setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));modes[i].setContentDescription(fullNames[i]);profiles.addView(modes[i],new LinearLayout.LayoutParams(0,-1,1));modes[i].setOnClickListener(v->{if(fresh()&&latest.power)send(Protocol.mode(n),OverlayPending.MODE,n);});}add(panelView,controls);
+            message=text("",10,MUTED);message.setPadding(dp(8),dp(2),dp(8),dp(3));message.setMaxLines(2);message.setVisibility(View.GONE);add(panelView,message);
             floating=panelView;
         }
-        clamp(lp.width,panel?dp(155):dp(38));wm.addView(floating,lp);View attached=floating;attached.post(()->{if(floating==attached&&overlay){clamp(attached.getWidth(),attached.getHeight());try{wm.updateViewLayout(attached,lp);}catch(RuntimeException ignored){}}});refresh();
+        clamp(lp.width,panel?dp(90):dp(38));wm.addView(floating,lp);View attached=floating;attached.post(()->{if(floating==attached&&overlay){clamp(attached.getWidth(),attached.getHeight());try{wm.updateViewLayout(attached,lp);}catch(RuntimeException ignored){}}});refresh();
     }
     private void drag(View handle,Runnable click){
         handle.setOnClickListener(v->click.run());handle.setOnTouchListener(new View.OnTouchListener(){
@@ -167,18 +169,36 @@ public final class FrostService extends Service implements BleController.Listene
         if(!expanded)return;
         boolean enabled=valid&&latest.power;
         long now=SystemClock.elapsedRealtime();pending.expire(now);boolean awaiting=pending.any();String error=pending.error(now);
-        power.setText(valid?(latest.power?"Power ON":"Power OFF"):"Power —");lights.setText(valid?(latest.light?"Light ON":"Light OFF"):"Light —");
-        power.setEnabled(valid&&!pending.busy(OverlayPending.POWER));lights.setEnabled(valid&&!pending.busy(OverlayPending.LIGHT));power.setAlpha(power.isEnabled()?1f:.6f);lights.setAlpha(lights.isEnabled()?1f:.6f);
-        power.setTextColor(valid&&latest.power?ICE:WHITE);lights.setTextColor(valid&&latest.light?ICE:WHITE);
-        for(int i=0;i<5;i++){boolean selected=enabled&&(pending.mode()!=0?pending.mode():latest.mode)==i+1;modes[i].setEnabled(enabled&&!pending.busy(OverlayPending.MODE)&&!pending.busy(OverlayPending.POWER));modes[i].setAlpha(enabled?1f:.45f);modes[i].setTextColor(selected?ICE:MUTED);modes[i].setBackground(shape(selected?0xff0d292e:0xff0a1114,selected?ICE:LINE,10));modes[i].setContentDescription(fullNames[i]+(selected?", selected":""));}
-        String note=!valid?"Open FROST to connect":awaiting?"Waiting for device confirmation":!error.isEmpty()?error:latest.power&&latest.mode==Protocol.OVERCLOCK?"Overclock · keep airflow clear":"";
+        power.update(valid,valid&&latest.power,pending.busy(OverlayPending.POWER));
+        lights.update(valid,valid&&latest.light,pending.busy(OverlayPending.LIGHT));
+        for(int i=0;i<5;i++){boolean selected=enabled&&(pending.mode()!=0?pending.mode():latest.mode)==i+1;modes[i].setEnabled(enabled&&!pending.busy(OverlayPending.MODE)&&!pending.busy(OverlayPending.POWER));modes[i].setAlpha(enabled?1f:.45f);modes[i].setTextColor(selected?ICE:MUTED);modes[i].setBackground(shape(selected?0xff0e3036:Color.TRANSPARENT,selected?ICE:0,15));modes[i].setContentDescription(fullNames[i]+(selected?", selected":""));}
+        String note=!valid?"":awaiting?"Applying…":!error.isEmpty()?error:latest.power&&latest.mode==Protocol.OVERCLOCK?"Overclock · keep airflow clear":"";
         message.setText(note);message.setVisibility(note.isEmpty()?View.GONE:View.VISIBLE);
+    }
+    /** Minimal icon controls. Confirmed state remains sourced from device telemetry. */
+    private final class ToggleIcon extends View{
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private final boolean lighting;private boolean on,valid,waiting;
+        ToggleIcon(boolean light){super(FrostService.this);lighting=light;setClickable(true);setContentDescription(light?"Lighting":"Power");}
+        void update(boolean ready,boolean active,boolean busy){
+            if(valid!=ready||on!=active||waiting!=busy){valid=ready;on=active;waiting=busy;invalidate();}
+            setEnabled(ready&&!busy);setContentDescription((lighting?"Lighting":"Power")+(ready?(active?", on":", off"):", unavailable")+(busy?", applying":""));
+        }
+        @Override protected void onDraw(Canvas c){
+            float x=getWidth()/2f,y=getHeight()/2f,r=dp(8);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(on&&valid?0xff103138:0xff080d10);c.drawRoundRect(x-dp(16),y-dp(16),x+dp(16),y+dp(16),dp(16),dp(16),paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(on&&valid?ICE:LINE);c.drawRoundRect(x-dp(16),y-dp(16),x+dp(16),y+dp(16),dp(16),dp(16),paint);
+            paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(dp(1.7f));paint.setColor(!valid?0xff536168:waiting?0xff8bb0b5:on?ICE:MUTED);
+            if(!lighting){c.drawArc(x-r,y-r,x+r,y+r,-59,298,false,paint);c.drawLine(x,y-r-dp(1),x,y-dp(1),paint);}
+            else {c.drawCircle(x,y,r*.53f,paint);for(int i=0;i<8;i++){c.save();c.rotate(i*45,x,y);c.drawLine(x,y-r*.79f,x,y-r*1.14f,paint);c.restore();}}
+            paint.setStyle(Paint.Style.FILL);
+        }
     }
     /** Three simultaneous live readings; fixed-size touch window, no polling or alternation of its own. */
     private class MiniBar extends View{
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF bounds=new RectF();boolean valid;
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF bounds=new RectF();final boolean embedded;boolean valid;
         String cold="—",hot="—",watts="—";
-        MiniBar(){super(FrostService.this);setClickable(true);setContentDescription("Frost controls, disconnected");}
+        MiniBar(){this(false);}
+        MiniBar(boolean inset){super(FrostService.this);embedded=inset;setClickable(true);setContentDescription("Frost controls, disconnected");}
         void setReadings(boolean ready,float c,float h,float w){
             String a=ready?String.format(Locale.US,"%.1f°C",c):"—",b=ready?String.format(Locale.US,"%.1f°C",h):"—",d=ready?String.format(Locale.US,"%.1fW",w):"—";
             if(valid==ready&&a.equals(cold)&&b.equals(hot)&&d.equals(watts))return;
@@ -200,7 +220,7 @@ public final class FrostService extends Service implements BleController.Listene
         }
         @Override protected void onDraw(Canvas c){
             float w=getWidth(),h=getHeight(),cy=h/2f;bounds.set(dp(.75f),dp(.75f),w-dp(.75f),h-dp(.75f));
-            paint.setStyle(Paint.Style.FILL);paint.setColor(0xff000000);c.drawRoundRect(bounds,dp(19),dp(19),paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(LINE);c.drawRoundRect(bounds,dp(19),dp(19),paint);paint.setStyle(Paint.Style.FILL);
+            if(!embedded){paint.setStyle(Paint.Style.FILL);paint.setColor(0xff000000);c.drawRoundRect(bounds,dp(19),dp(19),paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(LINE);c.drawRoundRect(bounds,dp(19),dp(19),paint);paint.setStyle(Paint.Style.FILL);}
             if(!valid){glyph(c,0,dp(19),cy,MUTED,dp(7));paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));paint.setTextSize(dp(12));paint.setColor(MUTED);paint.setTextAlign(Paint.Align.CENTER);c.drawText("Not connected",w/2f+dp(5),cy-(paint.ascent()+paint.descent())/2f,paint);return;}
             float left=dp(4),right=w-dp(4),cell=(right-left)/3f;
             item(c,0,left,left+cell,cy,cold,ICE);item(c,1,left+cell,left+2*cell,cy,hot,HEAT);item(c,2,left+2*cell,right,cy,watts,WHITE);
