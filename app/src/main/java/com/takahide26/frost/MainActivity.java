@@ -274,12 +274,12 @@ public class MainActivity extends Activity implements BleController.Listener {
         menuItem(menu,popup,"Settings","Game overlay",active?"Enabled · tap to stop":"Disabled · tap to enable",()->{if(service!=null&&service.overlayActive())service.disableOverlay();else enableOverlay();});
         menuItem(menu,popup,"Input","Release downloads","GitHub",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/takahide26/Frost/releases"))));
         menuItem(menu,popup,"Bluetooth","BLE diagnostics","Copy AI mode and target status",()->copyDiagnostics());
-        TextView version=text("FROST  ·  0.4.12-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
+        TextView version=text("FROST  ·  0.4.13-alpha",11,MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(8),0,dp(6));add(menu,version);
         popup.showAsDropDown(anchor,0,dp(6),Gravity.END);
     }
     private void copyDiagnostics(){
         Protocol.Status s=latest;
-        String report="FROST 0.4.12-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
+        String report="FROST 0.4.13-alpha\n"+(s==null?"No telemetry":String.format(Locale.US,"mode=%d rawMode=%d rawAi=%d power=%s ai=%s target=%.2f voltageSet=%.2f output=%.2f pendingMode=%d queuedTarget=%s pendingTarget=%s ageMs=%d",s.mode,s.rawMode,s.rawAi,s.power,s.ai,s.target,s.voltageSet,s.output,pendingMode,queuedTarget,pendingTarget,SystemClock.elapsedRealtime()-lastUpdate));
         android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Frost diagnostics",report));Toast.makeText(this,"Diagnostics copied",Toast.LENGTH_SHORT).show();}
     }
     private void enableOverlay(){
