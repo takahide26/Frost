@@ -61,14 +61,14 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='21' versionName='0.4.12-alpha'"
-          cp "$apk" Frost-v0.4.12-alpha.apk
-          sha256sum Frost-v0.4.12-alpha.apk > Frost-v0.4.12-alpha.apk.sha256
-          if gh release view v0.4.12-alpha >/dev/null 2>&1; then
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.takahide26.frost' versionCode='22' versionName='0.4.13-alpha'"
+          cp "$apk" Frost-v0.4.13-alpha.apk
+          sha256sum Frost-v0.4.13-alpha.apk > Frost-v0.4.13-alpha.apk.sha256
+          if gh release view v0.4.13-alpha >/dev/null 2>&1; then
             echo "Release already exists; increment version before publishing another APK." >&2
             exit 1
           fi
-          gh release create v0.4.12-alpha Frost-v0.4.12-alpha.apk Frost-v0.4.12-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.12 Alpha" --notes "Game overlay redesigned as an AMOLED mini bar with live cold temperature, hot temperature and power displayed simultaneously. Tap to expand to compact cooling controls; drag to reposition. Existing BLE command handling, pending confirmations, session statistics and signing preserved."
+          gh release create v0.4.13-alpha Frost-v0.4.13-alpha.apk Frost-v0.4.13-alpha.apk.sha256 --target "$GITHUB_SHA" --title "Frost v0.4.13 Alpha" --notes "Expanded overlay now uses a compact two-row AMOLED pill: simultaneous thermal and power readings, power and lighting icons, five profile segments, minimize and close. BLE commands and signing unchanged."
       - name: Cleanup signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/frost.jks"
